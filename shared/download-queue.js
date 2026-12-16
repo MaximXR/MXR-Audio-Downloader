@@ -1,0 +1,279 @@
+(function (root) {
+  "use strict";
+
+  const extApi = root.browser || root.chrome;
+  const MAX_CONCURRENT_DOWNLOADS = 20;
+  const MAX_VISIBLE_TOASTS = 4;
+
+  function sendRuntimeMessage(payload) {
+    return new Promise((resolve) => {
+      try {
+        extApi.runtime.sendMessage(payload, (response) => {
+          if (extApi.runtime?.lastError) {
+            resolve({ ok: false, error: extApi.runtime.lastError.message });
+            return;
+          }
+          resolve(response || { ok: false, error: "Empty response" });
+        });
+      } catch (err) {
+        resolve({ ok: false, error: err?.message || "Runtime message failed" });
+      }
+    });
+  }
+
+  function cleanText(el) {
+    return el?.textContent ? el.textContent.replace(/\s+/g, " ").trim() : "";
+  }
+
+  function joinTexts(elements, separator = ", ") {
+    return Array.from(elements || [])
+      .map(cleanText)
+      .filter(Boolean)
+      .join(separator);
+  }
+
+  function formatTrackLabel(meta) {
+    const artist = String(meta?.artist || "").trim();
+    const title = String(meta?.title || "").trim();
+    if (artist && title) return `${artist} — ${title}`;
+    if (title) return title;
+    if (artist) return artist;
+    return meta?.trackId ? `Трек ${meta.trackId}` : "Трек";
+  }
+
+  function formatFailureReason(result) {
+    if (!result) return "Не удалось скачать трек";
+    if (result.blocked || result.statusCode === 451) {
+      return result.reason || "Заблокирован правообладателем (HTTP 451)";
+    }
+    if (result.statusCode === 403 || result.statusCode === 404 || result.statusCode === 410) {
+      return `Трек недоступен (HTTP ${result.statusCode})`;
+    }
+    return result.error || "Ошибка загрузки трека";
+  }
+
+  class ToastNotifier {
+    static #getHostDocument() {
+      try {
+        if (root.window?.top?.document?.body) return root.window.top.document;
+      } catch {
+        // Cross-origin frame fallback.
+      }
+      return root.document || null;
+    }
+
+    static #ensureContainer(doc) {
+      if (!doc?.createElement || !doc.body) return null;
+      let container = doc.getElementById("_yamusic_toast_root");
+      if (!container) {
+        container = doc.createElement("div");
+        container.id = "_yamusic_toast_root";
+        container.setAttribute("role", "status");
+        container.setAttribute("aria-live", "polite");
+        doc.body.appendChild(container);
+      }
+      return container;
+    }
+
+    static show({ title, detail = "", variant = "warning", durationMs = 6500 }) {
+      const doc = ToastNotifier.#getHostDocument();
+      const container = ToastNotifier.#ensureContainer(doc);
+      if (!container) return null;
+
+      while (container.children.length >= MAX_VISIBLE_TOASTS) {
+        container.firstElementChild?.remove();
+      }
+
+      const toast = doc.createElement("div");
+      toast.classList.add("_yamusic_toast", `_yamusic_toast--${variant}`);
+
+      const icon = doc.createElement("span");
+      icon.classList.add("_yamusic_toast_icon");
+      icon.textContent = variant === "error" ? "❌" : variant === "success" ? "✅" : "⚠️";
+
+      const content = doc.createElement("div");
+      content.classList.add("_yamusic_toast_body");
+
+      const titleEl = doc.createElement("div");
+      titleEl.classList.add("_yamusic_toast_title");
+      titleEl.textContent = title;
+      content.appendChild(titleEl);
+
+      if (detail) {
+        const detailEl = doc.createElement("div");
+        detailEl.classList.add("_yamusic_toast_detail");
+        detailEl.textContent = detail;
+        content.appendChild(detailEl);
+      }
+
+      const closeBtn = doc.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.classList.add("_yamusic_toast_close");
+      closeBtn.setAttribute("aria-label", "Закрыть");
+      closeBtn.textContent = "×";
+
+      let timer = null;
+      const dismiss = () => {
+        if (timer) clearTimeout(timer);
+        toast.remove();
+      };
+
+      const scheduleDismiss = () => {
+        if (durationMs > 0) {
+          timer = setTimeout(dismiss, durationMs);
+        }
+      };
+
+      closeBtn.addEventListener("click", dismiss);
+      toast.addEventListener("mouseenter", () => {
+        if (timer) clearTimeout(timer);
+      });
+      toast.addEventListener("mouseleave", scheduleDismiss);
+
+      toast.appendChild(icon);
+      toast.appendChild(content);
+      toast.appendChild(closeBtn);
+      container.appendChild(toast);
+      scheduleDismiss();
+      return toast;
+    }
+  }
+
+  function notifyFileDone(detail = {}) {
+    let targetDoc = root.document;
+    try {
+      if (root.window?.top?.document) targetDoc = root.window.top.document;
+    } catch {
+      targetDoc = root.document;
+    }
+    targetDoc?.dispatchEvent(new root.CustomEvent("_yamusic_file_done", { detail }));
+  }
+
+  class DownloadQueue {
+    #activeCount = 0;
+    #queue = [];
+
+    enqueue(buttonEl, trackMeta, callbacks = {}) {
+      if (!trackMeta?.trackId) return;
+      if (buttonEl?.classList.contains("_loading")) return;
+
+      if (trackMeta.isRestricted) {
+        const blockedRes = {
+          ok: false,
+          blocked: true,
+          statusCode: 451,
+          reason: "Заблокирован правообладателем"
+        };
+        if (!callbacks.silentToast) {
+          ToastNotifier.show({
+            title: formatTrackLabel(trackMeta),
+            detail: formatFailureReason(blockedRes),
+            variant: "warning"
+          });
+        }
+        callbacks.onSettled?.(blockedRes, trackMeta);
+        notifyFileDone({ ok: false, trackMeta, result: blockedRes });
+        return;
+      }
+
+      buttonEl?.classList.add("_loading");
+      this.#queue.push({ buttonEl, trackMeta, callbacks });
+      this.#pump();
+    }
+
+    abortPending() {
+      const pending = this.#queue.splice(0, this.#queue.length);
+      for (const task of pending) {
+        task.buttonEl?.classList.remove("_loading");
+      }
+      return pending.length;
+    }
+
+    #pump() {
+      while (this.#activeCount < MAX_CONCURRENT_DOWNLOADS && this.#queue.length > 0) {
+        const task = this.#queue.shift();
+        this.#activeCount += 1;
+        this.#runTask(task);
+      }
+    }
+
+    async #runTask({ buttonEl, trackMeta, callbacks }) {
+      let result = null;
+      try {
+        result = await sendRuntimeMessage({ message: "downloadTrack", track: trackMeta });
+      } finally {
+        buttonEl?.classList.remove("_loading");
+        this.#activeCount = Math.max(0, this.#activeCount - 1);
+        this.#pump();
+      }
+
+      if (result?.ok && typeof result.downloadId === "number") {
+        this.#watchDownloadCompletion(result.downloadId, { trackMeta, result, callbacks });
+        return;
+      }
+
+      if (!callbacks.silentToast) {
+        ToastNotifier.show({
+          title: formatTrackLabel(trackMeta),
+          detail: formatFailureReason(result),
+          variant: result?.blocked || result?.statusCode === 451 ? "warning" : "error"
+        });
+      }
+      callbacks.onSettled?.(result, trackMeta);
+      notifyFileDone({ ok: false, trackMeta, result });
+    }
+
+    #watchDownloadCompletion(downloadId, { trackMeta, result, callbacks }) {
+      const deadline = Date.now() + 5 * 60 * 1000;
+      const poll = async () => {
+        if (Date.now() > deadline) {
+          callbacks.onSettled?.(result, trackMeta);
+          notifyFileDone({ ok: true, trackMeta, result });
+          return;
+        }
+        const status = await sendRuntimeMessage({ message: "checkBrowserDownloadStatus", downloadId });
+        if (status?.isFinished !== false) {
+          callbacks.onSettled?.(result, trackMeta);
+          notifyFileDone({ ok: true, trackMeta, result });
+        } else {
+          setTimeout(poll, 350);
+        }
+      };
+      poll();
+    }
+  }
+
+  function showBatchSummary(totalCount, failedEntries) {
+    if (!Array.isArray(failedEntries) || failedEntries.length === 0) return;
+    const succeeded = Math.max(0, totalCount - failedEntries.length);
+    const preview = failedEntries
+      .slice(0, 3)
+      .map((item) => item.label)
+      .join(", ");
+    const extra = failedEntries.length > 3 ? ` и ещё ${failedEntries.length - 3}` : "";
+    ToastNotifier.show({
+      title: `Скачано ${succeeded} из ${totalCount} (пропущено: ${failedEntries.length})`,
+      detail: `Недоступны или заблокированы: ${preview}${extra}`,
+      variant: "warning",
+      durationMs: 9000
+    });
+  }
+
+  const api = {
+    MAX_CONCURRENT_DOWNLOADS,
+    sendRuntimeMessage,
+    cleanText,
+    joinTexts,
+    formatTrackLabel,
+    formatFailureReason,
+    showBatchSummary,
+    ToastNotifier,
+    DownloadQueue
+  };
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+  } else {
+    root.YaMusicDownloadQueue = api;
+  }
+})(typeof globalThis !== "undefined" ? globalThis : self);

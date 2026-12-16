@@ -1,0 +1,87 @@
+{
+	"manifest_version": 3,
+	"minimum_chrome_version": "109",
+	"name": "MXR Audio Downloader",
+	"short_name": "MXR Audio",
+	"version": "1.0.0",
+	"description": "Быстрое 20-поточное скачивание треков, альбомов, плейлистов и аудиокниг с Яндекс Музыки и Mail.ru с сохранением названий, тегов, обложек и папок.",
+	"icons": {
+		"128": "images/icon_128.png",
+		"48": "images/icon_48.png",
+		"32": "images/icon_32.png",
+		"16": "images/icon_16.png"
+	},
+	"action": {
+		"default_icon": {
+			"128": "images/icon_128.png",
+			"48": "images/icon_48.png",
+			"32": "images/icon_32.png",
+			"16": "images/icon_16.png"
+		},
+		"default_title": "MXR Audio Downloader",
+		"default_popup": "options/options.html"
+	},
+	"options_ui": {
+		"page": "options/options.html",
+		"open_in_tab": false
+	},
+	"background": {
+		"service_worker": "sw.js"
+	},
+	"content_scripts": [
+		{
+			"css": ["content/content.css"],
+			"js": ["shared/yamusic-api.js", "shared/download-queue.js", "content/content.js"],
+			"matches": [
+				"*://music.yandex.ru/*",
+				"*://*.music.yandex.ru/*",
+				"*://music.yandex.com/*",
+				"*://*.music.yandex.com/*",
+				"*://music.yandex.kz/*",
+				"*://*.music.yandex.kz/*",
+				"*://music.yandex.uz/*",
+				"*://*.music.yandex.uz/*",
+				"*://music.yandex.by/*",
+				"*://*.music.yandex.by/*"
+			],
+			"all_frames": true,
+			"run_at": "document_start"
+		},
+		{
+			"css": ["content/content.css"],
+			"js": ["shared/mailru-api.js", "shared/download-queue.js", "content/mailru.js"],
+			"matches": ["*://my.mail.ru/*", "*://*.my.mail.ru/*"],
+			"all_frames": false,
+			"run_at": "document_idle"
+		}
+	],
+	"permissions": ["storage", "downloads", "offscreen"],
+	"host_permissions": [
+		"*://*.yandex.ru/*",
+		"*://*.yandex.net/*",
+		"*://*.yandex.com/*",
+		"*://*.yandex.kz/*",
+		"*://*.yandex.by/*",
+		"*://*.yandex.uz/*",
+		"*://*.mail.ru/*"
+	],
+	"web_accessible_resources": [
+		{
+			"resources": ["images/save_icon.svg"],
+			"matches": [
+				"*://music.yandex.ru/*",
+				"*://*.music.yandex.ru/*",
+				"*://music.yandex.com/*",
+				"*://*.music.yandex.com/*",
+				"*://music.yandex.kz/*",
+				"*://*.music.yandex.kz/*",
+				"*://music.yandex.uz/*",
+				"*://*.music.yandex.uz/*",
+				"*://music.yandex.by/*",
+				"*://*.music.yandex.by/*",
+				"*://my.mail.ru/*",
+				"*://*.my.mail.ru/*"
+			]
+		}
+	]
+}
