@@ -29,6 +29,7 @@
 
 - Расширение использует текущую сессию браузера и не обходит ограничения правообладателей (`HTTP 451`).
 - По правилам безопасности Chrome расширения сохраняют файлы только в папку загрузок браузера (`chrome://settings/downloads`) или в её подпапки — путь с диском вроде `E:\Downloads\Music` задаётся в настройках Chrome (выберите `E:\Downloads`), а в расширении укажите подпапку `Music`.
+- **Менеджеры загрузок (IDM и др.):** при включённом **IDM Integration Module** Chrome может показывать предупреждение о конфликте имени на карточке IDM — на скачивание оно не влияет. Если после обновления IDM имена треков начнут сбиваться, просто обновите карточку **MXR Audio Downloader** в `chrome://extensions/` (кнопка ↻), чтобы вернуть ему приоритет.
 
 ### Установка
 
@@ -77,6 +78,7 @@ Download tracks, albums, playlists, charts, and audiobooks from **Yandex Music**
 
 - Uses your active browser session and cannot bypass server-side copyright restrictions (`HTTP 451`).
 - Due to Chrome extension security rules, files save inside your browser's configured Downloads folder (`chrome://settings/downloads`) or a relative subfolder inside it (not an arbitrary drive letter path like `E:\...` — set your base drive folder in Chrome settings and enter only the subfolder name in the extension).
+- **Third-party download managers (e.g., IDM):** if **IDM Integration Module** is active, Chrome may show a filename-conflict notice on the IDM card — downloads are unaffected. If a download manager update ever overrides track filenames, click reload (↻) on **MXR Audio Downloader** in `chrome://extensions/` to restore filename priority.
 
 ### Installation
 
