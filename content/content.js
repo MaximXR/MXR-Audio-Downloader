@@ -4,19 +4,53 @@
   const extApi = globalThis.browser || globalThis.chrome;
   const { t, applyDom, initClient } = globalThis.YaMusicI18n;
   const { extractTrackIdFromHref } = globalThis.YaMusicApi;
-  const {
-    cleanText,
-    joinTexts,
-    formatTrackLabel,
-    showBatchSummary,
-    DownloadQueue
-  } = globalThis.YaMusicDownloadQueue;
+  const { cleanText, joinTexts, formatTrackLabel, showBatchSummary, observeBodyMutations, scanElements, DownloadQueue } =
+    globalThis.YaMusicDownloadQueue;
+
+  let isBatchFrame = false;
+  try { isBatchFrame = window.self !== window.top && window.frameElement?.id === "_yamusic_iframe"; } catch {}
 
   const TRACK_ROW_SELECTOR = '.d-track, .track, div[class*="Track_root"]';
   const BATCH_TRACK_BUTTON_SELECTOR =
     'div._yamusic_save_next:not(._yamusic_save_next_player):not([class*="TrackModal_root__"] div._yamusic_save_next):not([class*="PlayerBar"] div._yamusic_save_next)';
   const HEADER_CONTROLS_SELECTOR =
     'div[class*="PageHeaderPlaylist_mainControls__"], div[class*="CommonPageHeader_controls__"], div[class*="PageHeaderArtist_controls__"], div[class*="ArtistTracksPage_content__"], div[class*="ChartTracksPage_content__"]';
+
+  let headerCache = { href: "", meta: null };
+
+  function getPageHeaderMeta() {
+    const href = location.href;
+    if (headerCache.href === href && headerCache.meta?.collectionTitle) {
+      return headerCache.meta;
+    }
+    const headerArtist = joinTexts(document.querySelectorAll("span[class*='PageHeaderAlbumMeta_artistLabel__']"));
+    const album = joinTexts(document.querySelectorAll("span[class*='PageHeaderTitle_font_short__']"), " ");
+    const pageHeading =
+      cleanText(
+        document.querySelector(
+          '[class*="PageHeaderTitle_root"] h1, h1[class*="PageHeaderTitle"], [class*="PageHeaderBase_title"] h1'
+        )
+      ) || album;
+    let collectionTitle = "";
+    if (/\/album\//.test(location.pathname)) {
+      collectionTitle =
+        album && headerArtist && !album.toLowerCase().includes(headerArtist.toLowerCase())
+          ? `${headerArtist} - ${album}`
+          : album;
+    } else if (/\/(?:playlists|artist)\/|\/chart(?:\/|$)/.test(location.pathname)) {
+      collectionTitle = pageHeading;
+    }
+    const meta = {
+      headerArtist,
+      album,
+      collectionTitle,
+      year: cleanText(document.querySelector("div[class*='PageHeaderAlbumMeta_year_dot__']")),
+      label: cleanText(document.querySelector('a[class*="CommonAlbumPage_labelLink__"] span')),
+      headerCoverUrl: document.querySelector("img[class*='PageHeaderCover_coverImage__']")?.getAttribute("src") || ""
+    };
+    headerCache = { href, meta };
+    return meta;
+  }
 
   function appendVersion(title, version) {
     if (!title) return version || "";
@@ -52,34 +86,13 @@
       const artistNodes = rowEl.querySelectorAll(
         "span[class*='Meta_artistCaption__'], .d-track__artists a, a[href*='/artist/']"
       );
-      const headerArtist = joinTexts(document.querySelectorAll("span[class*='PageHeaderAlbumMeta_artistLabel__']"));
+      const { headerArtist, album, collectionTitle, year, label, headerCoverUrl } = getPageHeaderMeta();
       const artist = joinTexts(artistNodes) || headerArtist;
 
-      const album = joinTexts(document.querySelectorAll("span[class*='PageHeaderTitle_font_short__']"), " ");
-      const pageHeading =
-        cleanText(
-          document.querySelector(
-            '[class*="PageHeaderTitle_root"] h1, h1[class*="PageHeaderTitle"], [class*="PageHeaderBase_title"] h1'
-          )
-        ) || album;
-      let collectionTitle = "";
-      if (/\/album\//.test(location.pathname)) {
-        if (album && headerArtist && !album.toLowerCase().includes(headerArtist.toLowerCase())) {
-          collectionTitle = `${headerArtist} - ${album}`;
-        } else {
-          collectionTitle = album;
-        }
-      } else if (/\/(?:playlists|artist)\/|\/chart(?:\/|$)/.test(location.pathname)) {
-        collectionTitle = pageHeading;
-      }
-
-      const year = cleanText(document.querySelector("div[class*='PageHeaderAlbumMeta_year_dot__']"));
-      const label = cleanText(document.querySelector('a[class*="CommonAlbumPage_labelLink__"] span'));
-      const coverEl =
-        rowEl.querySelector(
-          "img[class*='PlayButtonWithCover_coverImage__'], img[class*='EntityCover_image__'], img.d-track__cover"
-        ) || document.querySelector("img[class*='PageHeaderCover_coverImage__']");
-      const coverUrl = coverEl?.getAttribute("src") || "";
+      const coverEl = rowEl.querySelector(
+        "img[class*='PlayButtonWithCover_coverImage__'], img[class*='EntityCover_image__'], img.d-track__cover"
+      );
+      const coverUrl = coverEl?.getAttribute("src") || headerCoverUrl;
 
       return { trackId, position, title, artist, album, collectionTitle, year, label, coverUrl };
     }
@@ -270,7 +283,7 @@
 
         let prevCount = 0;
         let stableTicks = 0;
-        while (stableTicks < 4) {
+        while (stableTicks < 3) {
           if (aborted) return;
           const count = frameDoc.querySelectorAll(BATCH_TRACK_BUTTON_SELECTOR).length;
           if (count === prevCount && count > 0) stableTicks += 1;
@@ -278,7 +291,7 @@
             stableTicks = 0;
             prevCount = count;
           }
-          await new Promise((r) => setTimeout(r, 1200));
+          await new Promise((r) => setTimeout(r, count > 0 ? 600 : 800));
         }
 
         const trackButtons = frameDoc.querySelectorAll(BATCH_TRACK_BUTTON_SELECTOR);
@@ -354,10 +367,8 @@
         }
 
         cleanupListeners();
-        if (frameEl) {
-          frameEl.remove();
-          frameEl = null;
-        }
+        frameEl?.remove();
+        frameEl = null;
         btn.classList.remove("_processing", "_can-abort");
         btn.classList.add("_success");
         btn.dataset.i18nTitle = "btnDownloadAllTitle";
@@ -372,10 +383,11 @@
       } else if (tracksPageContent) {
         labelEl.dataset.i18n = "btnDownloadAllLabel";
         labelEl.textContent = t("btnDownloadAllLabel");
-        const heading = document.querySelector(
-          'div[class*="ArtistTracksPage_root__"] > header > div[class*="TextHeader_staticItem__"] > h1, div[class*="ChartTracksPage_root__"] > header > div[class*="TextHeader_staticItem__"] > h1'
-        );
-        heading?.after(btn);
+        document
+          .querySelector(
+            'div[class*="ArtistTracksPage_root__"] > header > div[class*="TextHeader_staticItem__"] > h1, div[class*="ChartTracksPage_root__"] > header > div[class*="TextHeader_staticItem__"] > h1'
+          )
+          ?.after(btn);
       }
 
       return btn;
@@ -383,13 +395,10 @@
   }
 
   class TrackScanner {
-    static scan(queue) {
-      const rows = document.querySelectorAll(TRACK_ROW_SELECTOR);
-      for (const row of rows) {
-        if (row.tagName !== "DIV" && row.tagName !== "SECTION") continue;
-        TrackScanner.#attachToRow(row, queue);
-      }
+    static scan(queue, roots = null, includeHeader = true) {
+      scanElements(TRACK_ROW_SELECTOR, (row) => TrackScanner.#attachToRow(row, queue), roots);
 
+      if (!includeHeader) return;
       const headerControls = document.querySelector(HEADER_CONTROLS_SELECTOR);
       if (headerControls && !headerControls.classList.contains("_yamusic_all_ready")) {
         headerControls.classList.add("_yamusic_all_ready");
@@ -398,6 +407,8 @@
     }
 
     static #attachToRow(row, queue) {
+      if (row.tagName !== "DIV" && row.tagName !== "SECTION") return;
+      if (row.classList.contains("_yamusic_ready")) return;
       if (row.closest('[class*="PlayerBar"]')) return;
       const controls = row.querySelector("div[class*='ControlsBar_root'], div[class*='PlayerBarDesktop_meta']");
       if (!controls) return;
@@ -414,31 +425,45 @@
 
   class App {
     #queue = new DownloadQueue();
+    #playerMetaEl = null;
+    #playerDescEl = null;
+    #playUseEl = null;
+
+    #findPlayStateUse() {
+      if (this.#playUseEl?.isConnected) return this.#playUseEl;
+      this.#playUseEl = null;
+      for (const useEl of document.querySelectorAll('[class*="BaseSonataControlsDesktop_sonataButton__"] use')) {
+        const ref = useEl.href?.baseVal || useEl.getAttribute("xlink:href") || useEl.getAttribute("href") || "";
+        if (ref.includes("play") || ref.includes("pause")) {
+          this.#playUseEl = useEl;
+          return useEl;
+        }
+      }
+      return null;
+    }
 
     #syncPlayerBarButton() {
-      try {
-        if (window.self !== window.top && window.frameElement?.id === "_yamusic_iframe") return;
-      } catch {
-        // Cross-origin frame check ignored.
+      if (isBatchFrame) return;
+      if (!this.#playerMetaEl?.isConnected) {
+        this.#playerMetaEl = document.querySelector('[class*="PlayerBarDesktopWithBackgroundProgressBar_meta__"]');
       }
-      const metaContainer = document.querySelector('[class*="PlayerBarDesktopWithBackgroundProgressBar_meta__"]');
-      if (!metaContainer) return;
+      if (!this.#playerMetaEl) return;
 
-      const desc = document.querySelector('[class*="PlayerBarDesktopWithBackgroundProgressBar_description__"]');
-      if (!desc) return;
+      if (!this.#playerDescEl?.isConnected) {
+        this.#playerDescEl = document.querySelector('[class*="PlayerBarDesktopWithBackgroundProgressBar_description__"]');
+      }
+      if (!this.#playerDescEl) return;
 
-      const trackLink = desc.querySelector('a[href*="/track/"]');
-      const stateIcon = document.querySelector(
-        '[class*="BaseSonataControlsDesktop_sonataButton__"] use[*|href*="play"], [class*="BaseSonataControlsDesktop_sonataButton__"] use[*|href*="pause"]'
-      );
+      const trackLink = this.#playerDescEl.querySelector('a[href*="/track/"]');
+      const stateIcon = this.#findPlayStateUse();
 
       if (!trackLink || !stateIcon || stateIcon.closest("button")?.disabled) {
-        metaContainer.querySelector("._yamusic_save_next_player")?.remove();
+        this.#playerMetaEl.querySelector("._yamusic_save_next_player")?.remove();
         return;
       }
 
       const href = trackLink.getAttribute("href");
-      const existing = metaContainer.querySelector("._yamusic_save_next_player");
+      const existing = this.#playerMetaEl.querySelector("._yamusic_save_next_player");
       if (existing) {
         if (existing.dataset.trackHref !== href) {
           existing.dataset.trackHref = href;
@@ -455,41 +480,41 @@
       const iconUrl = extApi.runtime.getURL("images/save_icon.svg");
       btn.style.webkitMaskImage = `url('${iconUrl}')`;
       btn.style.maskImage = `url('${iconUrl}')`;
-      metaContainer.insertBefore(btn, metaContainer.firstChild);
+      this.#playerMetaEl.insertBefore(btn, this.#playerMetaEl.firstChild);
     }
 
     #init() {
-      TrackScanner.scan(this.#queue);
+      TrackScanner.scan(this.#queue, null, !isBatchFrame);
       this.#syncPlayerBarButton();
 
-      document.addEventListener(
-        "click",
-        (event) => {
-          const btn = event.target.closest("._yamusic_save_next_player");
-          if (!btn) return;
-          event.preventDefault();
-          event.stopPropagation();
-          if (btn.classList.contains("_loading")) return;
+      if (!isBatchFrame) {
+        document.addEventListener(
+          "click",
+          (event) => {
+            const btn = event.target.closest("._yamusic_save_next_player");
+            if (!btn) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (btn.classList.contains("_loading")) return;
 
-          const meta = TrackExtractor.extractFromPlayerBar(btn);
-          if (meta) this.#queue.enqueue(btn, meta);
-        },
-        { capture: true }
-      );
+            const meta = TrackExtractor.extractFromPlayerBar(btn);
+            if (meta) this.#queue.enqueue(btn, meta);
+          },
+          { capture: true }
+        );
+        window.addEventListener?.("pagehide", () => document.getElementById("_yamusic_iframe")?.remove());
+      }
 
-      new MutationObserver(() => {
-        TrackScanner.scan(this.#queue);
+      observeBodyMutations((roots) => {
+        TrackScanner.scan(this.#queue, roots, !isBatchFrame);
         this.#syncPlayerBarButton();
-      }).observe(document.body, { childList: true, subtree: true });
+      });
     }
 
     launch() {
-      initClient(() => applyDom(document));
-      if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", () => this.#init());
-      } else {
-        this.#init();
-      }
+      if (!isBatchFrame) initClient(() => applyDom(document));
+      if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => this.#init());
+      else this.#init();
     }
   }
 

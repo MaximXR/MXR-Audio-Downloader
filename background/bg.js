@@ -35,11 +35,7 @@
 
   const storage = {
     get: promisify(chrome.storage.local.get.bind(chrome.storage.local)),
-    set: promisify(chrome.storage.local.set.bind(chrome.storage.local)),
-    async isEmpty(key) {
-      const data = await this.get(key);
-      return data == null || (typeof data === "object" && Object.keys(data).length === 0);
-    }
+    set: promisify(chrome.storage.local.set.bind(chrome.storage.local))
   };
 
   const nowMs = () => Date.now();
@@ -47,8 +43,16 @@
   let creatingOffscreenPromise = null;
   const pendingByUrl = new Map();
   const pendingById = new Map();
+  const waitersById = new Map();
   const trackMetaCache = new Map();
   const localeCache = new Map();
+
+  function resolveDownloadWaiters(downloadId) {
+    const waiters = waitersById.get(downloadId);
+    if (!waiters) return;
+    waitersById.delete(downloadId);
+    for (const done of waiters) done();
+  }
 
   function sweepStalePending() {
     const cutoff = nowMs() - PENDING_TTL_MS;
@@ -74,17 +78,11 @@
   chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
     const entry = pendingByUrl.get(item.url) || pendingById.get(item.id);
     if (entry?.filename) {
-      suggest({
-        filename: entry.filename,
-        conflictAction: entry.conflictAction || "overwrite"
-      });
+      suggest({ filename: entry.filename, conflictAction: entry.conflictAction || "overwrite" });
       return;
     }
     if (item.byExtensionId === chrome.runtime.id && item.filename && !UUID_BASENAME_RE.test(item.filename)) {
-      suggest({
-        filename: item.filename,
-        conflictAction: "overwrite"
-      });
+      suggest({ filename: item.filename, conflictAction: "overwrite" });
       return;
     }
     suggest();
@@ -93,6 +91,7 @@
   chrome.downloads.onChanged.addListener((delta) => {
     const state = delta?.state?.current;
     if (state !== "complete" && state !== "interrupted") return;
+    resolveDownloadWaiters(delta.id);
     const entry = pendingById.get(delta.id);
     if (!entry) return;
     pendingById.delete(delta.id);
@@ -207,10 +206,7 @@
     }
 
     if (parsed) {
-      if (trackMetaCache.size >= MAX_TRACK_META_CACHE) {
-        const oldestKey = trackMetaCache.keys().next().value;
-        if (oldestKey !== undefined) trackMetaCache.delete(oldestKey);
-      }
+      if (trackMetaCache.size >= MAX_TRACK_META_CACHE) trackMetaCache.delete(trackMetaCache.keys().next().value);
       trackMetaCache.set(trackId, { meta: parsed, expiresAt: nowMs() + TRACK_META_TTL_MS });
     }
     return parsed;
@@ -416,7 +412,9 @@
   async function handleDownloadTrack(msg) {
     const domTrack = msg.track || {};
     const providerKey = PROVIDER_RESOLVERS[domTrack.provider] ? domTrack.provider : "yandex";
-    const settings = await storage.get(Object.keys(STORAGE_DEFAULTS));
+    const stored = await storage.get(Object.keys(STORAGE_DEFAULTS));
+    const settings = { ...STORAGE_DEFAULTS };
+    for (const [k, v] of Object.entries(stored || {})) if (v !== undefined) settings[k] = v;
 
     const resolved = await PROVIDER_RESOLVERS[providerKey](domTrack, settings);
     if (!resolved.ok) return resolved;
@@ -425,24 +423,15 @@
     const applyTags = settings.tags !== false;
 
     let prepared = null;
-    const hasOffscreen = await ensureOffscreenDocument().catch(() => false);
-    if (hasOffscreen) {
+    if (await ensureOffscreenDocument().catch(() => false)) {
       try {
         const offRes = await chrome.runtime.sendMessage({
-          target: "offscreen",
-          action: "prepareBlob",
-          cdnUrl,
-          coverUrl,
-          format,
-          meta: mergedMeta,
-          applyTags
+          target: "offscreen", action: "prepareBlob", cdnUrl, coverUrl, format, meta: mergedMeta, applyTags
         });
         if (!offRes?.ok || !offRes.blobUrl) {
           return {
-            ok: false,
-            error: offRes?.error || "Offscreen prepare failed",
-            statusCode: offRes?.statusCode,
-            blocked: Boolean(offRes?.blocked)
+            ok: false, error: offRes?.error || "Offscreen prepare failed",
+            statusCode: offRes?.statusCode, blocked: Boolean(offRes?.blocked)
           };
         }
         prepared = { url: offRes.blobUrl, ext: offRes.ext || format };
@@ -452,20 +441,12 @@
     }
     if (!prepared) {
       try {
-        prepared = await prepareAudioDataUrlFallback({
-          cdnUrl,
-          coverUrl,
-          format,
-          meta: mergedMeta,
-          applyTags
-        });
+        prepared = await prepareAudioDataUrlFallback({ cdnUrl, coverUrl, format, meta: mergedMeta, applyTags });
       } catch (err) {
         const statusCode = Number(err?.statusCode || 0);
         return {
-          ok: false,
-          error: err?.message || "Audio fetch failed",
-          statusCode: statusCode || undefined,
-          blocked: statusCode === 451 || statusCode === 403
+          ok: false, error: err?.message || "Audio fetch failed",
+          statusCode: statusCode || undefined, blocked: statusCode === 451 || statusCode === 403
         };
       }
     }
@@ -485,13 +466,31 @@
         return { ok: false, error: err?.message || "Download failed" };
       }
     },
-    checkBrowserDownloadStatus: (msg) =>
+    waitBrowserDownload: (msg) =>
       new Promise((resolve) => {
-        chrome.downloads.search({ id: msg.downloadId }, (items) => {
+        const id = msg?.downloadId;
+        if (typeof id !== "number") return resolve({ isFinished: true });
+        let settled = false;
+        let timer = null;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          const set = waitersById.get(id);
+          if (set) {
+            set.delete(finish);
+            if (set.size === 0) waitersById.delete(id);
+          }
+          resolve({ isFinished: true });
+        };
+        if (!waitersById.has(id)) waitersById.set(id, new Set());
+        waitersById.get(id).add(finish);
+        timer = setTimeout(finish, 120000);
+        timer.unref?.();
+        chrome.downloads.search({ id }, (items) => {
           void chrome.runtime?.lastError;
           const item = items?.[0];
-          const isFinished = !item || item.state === "complete" || item.state === "interrupted";
-          resolve({ isFinished });
+          if (!item || item.state === "complete" || item.state === "interrupted") finish();
         });
       }),
     getLocaleMessages: async (msg) => {
@@ -511,34 +510,27 @@
   };
 
   async function initStorageDefaults() {
+    const current = await storage.get(Object.keys(STORAGE_DEFAULTS));
+    const missing = {};
     for (const [key, val] of Object.entries(STORAGE_DEFAULTS)) {
-      if (await storage.isEmpty(key)) {
-        await storage.set({ [key]: val });
-      }
+      if (current?.[key] === undefined) missing[key] = val;
     }
+    if (Object.keys(missing).length > 0) await storage.set(missing);
   }
 
   chrome.runtime.onConnect?.addListener((port) => {
-    if (port.name !== "offscreenKeepAlive") return;
-    port.onDisconnect.addListener(() => {
-      void chrome.runtime?.lastError;
-    });
+    if (port.name === "offscreenKeepAlive") port.onDisconnect.addListener(() => void chrome.runtime?.lastError);
   });
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!msg || msg.target === "offscreen") return false;
     const handler = MESSAGE_HANDLERS[msg.message];
     if (!handler) return false;
-
     Promise.resolve(handler(msg, sender))
       .then(sendResponse)
       .catch((err) => sendResponse({ ok: false, error: err?.message || "Handler failed" }));
     return true;
   });
 
-  chrome.runtime.onInstalled.addListener(() => {
-    initStorageDefaults().catch(() => {});
-  });
-
-  initStorageDefaults().catch(() => {});
+  chrome.runtime.onInstalled.addListener(() => { initStorageDefaults().catch(() => {}); });
 })();

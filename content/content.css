@@ -1,23 +1,15 @@
-@property --bounce-y {
-  syntax: '<length>';
-  inherits: true;
-  initial-value: 0;
-}
-
-@keyframes yamusicTick {
-  0% { --bounce-y: 0; }
-  40% { --bounce-y: 3px; }
-  70% { --bounce-y: -1px; }
-  100% { --bounce-y: 0; }
-}
-
 body {
   --yamusic-btn-bg: #fe0;
-  animation: yamusicTick 1s infinite ease-in-out;
 }
 
 body.ym-dark-theme {
   --yamusic-btn-bg: #ff0;
+}
+
+@keyframes yamusicBounce {
+  0%, 100% { transform: translateY(0); }
+  40% { transform: translateY(3px); }
+  70% { transform: translateY(-1px); }
 }
 
 ._yamusic_save_next {
@@ -36,7 +28,7 @@ body.ym-dark-theme {
 }
 
 ._yamusic_save_next._loading {
-  transform: translateY(var(--bounce-y)) !important;
+  animation: yamusicBounce 1s infinite ease-in-out;
   filter: brightness(1.4) !important;
 }
 
@@ -148,7 +140,7 @@ body.ym-dark-theme {
 }
 
 ._yamusic_save_next_player._loading {
-  transform: translateY(var(--bounce-y)) !important;
+  animation: yamusicBounce 1s infinite ease-in-out;
   opacity: 1;
 }
 

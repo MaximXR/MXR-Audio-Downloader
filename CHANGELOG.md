@@ -1,5 +1,21 @@
 # История изменений / Changelog
 
+## [1.1.1] - 2026-12-17
+
+### Русский
+- **Производительность (0% нагрузки в простое):** удалена фоновая CSS-анимация на `body` (`@property` / `60 FPS`), анимация перенесена строго на активную кнопку загрузки `._loading`.
+- **Мгновенная реакция на DOM (`rAF` + SSOT):** сканирование треков на Яндекс Музыке и Mail.ru объединено через `requestAnimationFrame` по добавленным узлам (`scanElements` / `observeBodyMutations`) с кэшированием DOM-ссылок плеера и заголовков, а также пропуском лишней инициализации в пакетном iframe и на немузыкальных страницах Mail.ru.
+- **Событийная очередь вместо поллинга:** завершение загрузок отслеживается напрямую по `chrome.downloads.onChanged` (`waitBrowserDownload`) без 350 мс циклов опроса; убраны лишние чтения `storage.local.get` при пробуждении Service Worker.
+- **Кэш обложек и zero-copy FLAC-парсинг:** добавлен bounded TTL-кэш обложек (`MAX_COVER_CACHE = 32`, `2` минуты) в `offscreen.js` и срезы `subarray()` в `FlacDemuxer`.
+- Обновлён `README.md`: добавлен блок преимуществ по нулевой фоновой нагрузке и оптимизации ресурсов.
+
+### English
+- **0% Idle CPU Performance:** removed infinite background `body` CSS animation; bounce animation runs strictly on active `_loading` download buttons.
+- **Coalesced DOM & Cache Optimization:** unified `requestAnimationFrame` mutation batching over newly added nodes (`scanElements` / `observeBodyMutations`), cached player/header DOM references, skipped batch iframe UI setup on Yandex Music and dormant initialization on non-music Mail.ru pages.
+- **Event-Driven Completion & Zero Wakeup I/O:** replaced 350ms `downloads.search` polling loops with native `chrome.downloads.onChanged` push events (`waitBrowserDownload`) and eliminated redundant Service Worker startup `storage.get` calls.
+- **Cover Art Cache & Zero-Copy Demuxer:** added bounded 32-entry TTL cover art caching in `offscreen.js` and zero-copy `subarray()` slicing in `FlacDemuxer`.
+- Updated `README.md` to highlight zero idle CPU overhead and low browser resource usage.
+
 ## [1.1.0] - 2026-12-17
 
 ### Русский

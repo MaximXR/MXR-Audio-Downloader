@@ -503,7 +503,7 @@ test("Shared queue & ToastNotifier: runs 20 concurrent downloads and displays to
             });
             return;
           }
-          if (payload.message === "checkBrowserDownloadStatus") {
+          if (payload.message === "waitBrowserDownload") {
             cb({ isFinished: true });
           }
         }
@@ -631,6 +631,8 @@ test("Mail.ru content adapter: injects row/playlist buttons and sends Mail.ru tr
       cleanText: (el) => el?.textContent?.trim() || "",
       formatTrackLabel: (m) => `${m.artist} — ${m.title}`,
       showBatchSummary: () => {},
+      observeBodyMutations: () => null,
+      scanElements: (_sel, fn) => { for (const el of fakeDoc.querySelectorAll(_sel)) fn(el); },
       ToastNotifier: { show: (t) => toastsShown.push(t) },
       DownloadQueue: class {
         enqueue(_btn, meta, cb) {
@@ -777,6 +779,25 @@ test("Offscreen worker: fetches audio & cover in parallel, tags Blob and revokes
   assert.equal(prep.mimeType, "audio/mpeg");
   assert.equal(fetchedUrls.length, 2);
   assert.equal(createdUrls.length, 1);
+
+  // Second track sharing same coverUrl must reuse cached cover buffer without re-fetching.
+  const prep2 = await new Promise((resolve) => {
+    offscreenListener(
+      {
+        target: "offscreen",
+        action: "prepareBlob",
+        cdnUrl: "https://cdn.example/audio2.mp3",
+        coverUrl: "https://avatars.example/cover.jpg",
+        format: "mp3",
+        meta: { title: "Трек 2", artist: "Артист", year: "2024", position: "2" },
+        applyTags: true
+      },
+      {},
+      resolve
+    );
+  });
+  assert.equal(prep2.ok, true);
+  assert.equal(fetchedUrls.length, 3);
 
   offscreenListener({ target: "offscreen", action: "revokeBlob", blobUrl: prep.blobUrl }, {}, () => {});
   assert.deepEqual(revokedUrls, [prep.blobUrl]);
@@ -1003,4 +1024,88 @@ test("Background & shared i18n: serves requested locale JSON via getLocaleMessag
   await new Promise((r) => setImmediate(r));
   assert.equal(switched, "en");
   assert.equal(clientSandbox.YaMusicI18n.t("btnProgressLabel", 3, 10), "Downloading 3/10");
+});
+
+test("Performance guards: zero storage reads at SW boot, event-driven download wait & rAF mutation coalescing", async () => {
+  let onMessageListener = null;
+  let onDownloadChanged = null;
+  let storageGetCalls = 0;
+
+  const chromeMock = {
+    runtime: {
+      id: "ext-id",
+      lastError: null,
+      getURL: (p) => `chrome-extension://ext-id/${p}`,
+      getManifest: () => ({ version: "1.1.0" }),
+      onInstalled: { addListener: () => {} },
+      onConnect: { addListener: () => {} },
+      onMessage: { addListener: (fn) => { onMessageListener = fn; } }
+    },
+    storage: {
+      onChanged: { addListener: () => {} },
+      local: { get: (_k, cb) => { storageGetCalls += 1; cb({}); }, set: (_o, cb) => cb?.() }
+    },
+    downloads: {
+      onDeterminingFilename: { addListener: () => {} },
+      onChanged: { addListener: (fn) => { onDownloadChanged = fn; } },
+      search: (_q, cb) => cb([{ id: 77, state: "in_progress" }])
+    }
+  };
+
+  const sandbox = {
+    chrome: chromeMock,
+    TextEncoder, TextDecoder, Uint8Array, Uint16Array, DataView, ArrayBuffer, BigInt,
+    Headers, AbortController, URL, crypto, setTimeout, clearTimeout, btoa, atob, fetch: async () => ({ ok: false })
+  };
+  sandbox.self = sandbox;
+  sandbox.globalThis = sandbox;
+  sandbox.importScripts = (...paths) => {
+    for (const rel of paths) {
+      const cleanRel = rel.replace(/^\//, "");
+      vm.runInNewContext(fs.readFileSync(path.join(ROOT, cleanRel), "utf8"), sandbox, { filename: cleanRel });
+    }
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, "sw.js"), "utf8"), sandbox, { filename: "sw.js" });
+
+  assert.equal(storageGetCalls, 0, "SW wakeup must not trigger storage reads before an action");
+
+  let settled = false;
+  const waitDone = new Promise((resolve) => {
+    onMessageListener({ message: "waitBrowserDownload", downloadId: 77 }, {}, (res) => {
+      settled = true;
+      resolve(res);
+    });
+  });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(settled, false);
+  onDownloadChanged({ id: 77, state: { current: "complete" } });
+  const waitRes = await waitDone;
+  assert.equal(waitRes?.isFinished, true);
+
+  // Coalescing rAF mutation test on Shared DownloadQueue.observeBodyMutations.
+  let moCallback = null;
+  const rafQueue = [];
+  const calls = [];
+  const dqSandbox = {
+    YaMusicI18n: { t: (k) => k },
+    document: { body: {} },
+    MutationObserver: class { constructor(cb) { moCallback = cb; } observe() {} },
+    requestAnimationFrame: (fn) => rafQueue.push(fn),
+    setTimeout,
+    clearTimeout
+  };
+  dqSandbox.globalThis = dqSandbox;
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, "shared/download-queue.js"), "utf8"), dqSandbox);
+
+  dqSandbox.YaMusicDownloadQueue.observeBodyMutations((roots) => calls.push(roots));
+  const elA = { nodeType: 1 };
+  const elB = { nodeType: 1 };
+  moCallback([{ addedNodes: [elA] }]);
+  moCallback([{ addedNodes: [elB] }]);
+  assert.equal(rafQueue.length, 1, "Rapid mutations must coalesce into one rAF frame");
+  rafQueue[0]();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].size, 2);
+  assert.equal(calls[0].has(elA), true);
+  assert.equal(calls[0].has(elB), true);
 });

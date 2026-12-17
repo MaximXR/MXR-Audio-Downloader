@@ -2,7 +2,10 @@
   "use strict";
 
   const activeBlobUrls = new Map();
+  const coverCache = new Map();
   const MAX_BLOB_LIFETIME_MS = 15 * 60 * 1000;
+  const COVER_CACHE_TTL_MS = 2 * 60 * 1000;
+  const MAX_COVER_CACHE = 32;
   let activeJobs = 0;
   let keepAlivePort = null;
 
@@ -57,20 +60,32 @@
     return res.arrayBuffer();
   }
 
-  async function fetchOptionalBuffer(url) {
-    if (!url) return null;
-    try {
-      const res = await fetch(url);
-      return res.ok ? await res.arrayBuffer() : null;
-    } catch {
-      return null;
+  function fetchOptionalBuffer(url) {
+    if (!url) return Promise.resolve(null);
+    const now = Date.now();
+    const cached = coverCache.get(url);
+    if (cached && cached.expiresAt > now) {
+      return cached.promise;
     }
+    if (coverCache.size >= MAX_COVER_CACHE) {
+      const oldest = coverCache.keys().next().value;
+      if (oldest !== undefined) coverCache.delete(oldest);
+    }
+    const promise = fetch(url)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .catch(() => null)
+      .then((buf) => {
+        if (!buf) coverCache.delete(url);
+        return buf;
+      });
+    coverCache.set(url, { promise, expiresAt: now + COVER_CACHE_TTL_MS });
+    return promise;
   }
 
   async function handlePrepareBlob(msg) {
     retainKeepAlive();
     try {
-      const [audioBuffer, coverBuffer] = await Promise.all([
+      let [audioBuffer, coverBuffer] = await Promise.all([
         fetchRequiredBuffer(msg.cdnUrl),
         fetchOptionalBuffer(msg.coverUrl)
       ]);
@@ -82,6 +97,7 @@
         meta: msg.meta,
         applyTags: msg.applyTags !== false
       });
+      audioBuffer = null;
 
       const blob = new Blob([new Uint8Array(buffer)], { type: mimeType });
       const blobUrl = URL.createObjectURL(blob);

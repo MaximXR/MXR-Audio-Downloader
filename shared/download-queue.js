@@ -224,23 +224,59 @@
       notifyFileDone({ ok: false, trackMeta, result });
     }
 
-    #watchDownloadCompletion(downloadId, { trackMeta, result, callbacks }) {
-      const deadline = Date.now() + 5 * 60 * 1000;
-      const poll = async () => {
-        if (Date.now() > deadline) {
-          callbacks.onSettled?.(result, trackMeta);
-          notifyFileDone({ ok: true, trackMeta, result });
-          return;
+    async #watchDownloadCompletion(downloadId, { trackMeta, result, callbacks }) {
+      await sendRuntimeMessage({ message: "waitBrowserDownload", downloadId });
+      callbacks.onSettled?.(result, trackMeta);
+      notifyFileDone({ ok: true, trackMeta, result });
+    }
+  }
+
+  function observeBodyMutations(callback) {
+    if (!root.MutationObserver || !root.document?.body) return null;
+    let scheduled = false;
+    let pendingRoots = new Set();
+    const schedule = (mutations) => {
+      let hasDomChange = !Array.isArray(mutations);
+      if (Array.isArray(mutations)) {
+        for (const m of mutations) {
+          if (m.removedNodes?.length) hasDomChange = true;
+          if (!m.addedNodes?.length) continue;
+          for (const node of m.addedNodes) {
+            if (node?.nodeType !== 1) continue;
+            hasDomChange = true;
+            if (pendingRoots && pendingRoots.size < 64) pendingRoots.add(node);
+            else pendingRoots = null;
+          }
         }
-        const status = await sendRuntimeMessage({ message: "checkBrowserDownloadStatus", downloadId });
-        if (status?.isFinished !== false) {
-          callbacks.onSettled?.(result, trackMeta);
-          notifyFileDone({ ok: true, trackMeta, result });
-        } else {
-          setTimeout(poll, 350);
-        }
+      } else {
+        pendingRoots = null;
+      }
+      if (!hasDomChange || scheduled) return;
+      scheduled = true;
+      const run = () => {
+        const roots = pendingRoots;
+        pendingRoots = new Set();
+        scheduled = false;
+        callback(roots);
       };
-      poll();
+      if (typeof root.requestAnimationFrame === "function") root.requestAnimationFrame(run);
+      else setTimeout(run, 16);
+    };
+    const observer = new root.MutationObserver(schedule);
+    observer.observe(root.document.body, { childList: true, subtree: true });
+    return observer;
+  }
+
+  function scanElements(selector, onElement, roots = null) {
+    if (!roots) {
+      for (const el of root.document.querySelectorAll(selector)) onElement(el);
+      return;
+    }
+    for (const node of roots) {
+      if (!node?.isConnected) continue;
+      if (node.matches?.(selector)) onElement(node);
+      const nested = node.querySelectorAll?.(selector);
+      if (nested) for (const el of nested) onElement(el);
     }
   }
 
@@ -263,6 +299,8 @@
   const api = {
     MAX_CONCURRENT_DOWNLOADS,
     sendRuntimeMessage,
+    observeBodyMutations,
+    scanElements,
     cleanText,
     joinTexts,
     formatTrackLabel,

@@ -13,8 +13,9 @@
 1. **Массовое скачивание в 20 потоков вместо кликов по одному треку**: большинство загрузчиков заставляют скачивать песни по одной или зависают на больших сборниках. Кнопка «Скачать» на альбоме, плейлисте, странице артиста или аудиокниге загружает до **20 треков одновременно** — со счётчиком прогресса и остановкой в любой момент.
 2. **Читаемые имена вместо случайных цифр и UUID**: браузер часто сохраняет потоковое аудио с техническими именами вроде `550e8400-....mp3`. Расширение забирает данные со страницы и API и сохраняет файлы как `Исполнитель - Название.mp3` (или `.flac`), даже когда в очереди 100+ треков.
 3. **Никаких лишних файлов из плеера**: при скачивании альбома расширение берёт только список со страницы и не захватывает трек, который в этот момент играет в нижней панели плеера.
-4. **Отдельная папка под каждый альбом и аудиокнигу**: отметьте одну галочку в настройках — и каждый сборник автоматически ляжет в свою подпапку (`<Базовая папка>/<Название альбома>/`).
-5. **Чистый код без рекламы и слежки**: в расширении нет трекеров, сторонней аналитики и доступа `<all_urls>` ко всем сайтам — оно работает только на доменах Яндекс Музыки и Mail.ru, а настройки открываются прямо в окне у иконки без перехода на отдельную вкладку.
+4. **Не нагружает браузер и систему в фоне**: обычные расширения держат фоновые таймеры опроса и заставляют браузер пересчитывать страницу 60 раз в секунду даже в простое. **MXR Audio Downloader** ждёт событий Chrome без фоновых циклов (**0% нагрузки на процессор в простое**), обрабатывает только новые строки треков на странице, не запускается в посторонних разделах сайта и кэширует обложку один раз на весь альбом.
+5. **Отдельная папка под каждый альбом и аудиокнигу**: отметьте одну галочку в настройках — и каждый сборник автоматически ляжет в свою подпапку (`<Базовая папка>/<Название альбома>/`).
+6. **Чистый код без рекламы и слежки**: в расширении нет трекеров, сторонней аналитики и доступа `<all_urls>` ко всем сайтам — оно работает только на доменах Яндекс Музыки и Mail.ru, а настройки открываются прямо в окне у иконки без перехода на отдельную вкладку.
 
 ### Что умеет расширение
 
@@ -60,8 +61,9 @@ Download tracks, albums, playlists, charts, and audiobooks from **Yandex Music**
 1. **20-Thread Batch Downloads Instead of Clicking Track by Track**: Most browser downloaders fetch songs one at a time or stall on large collections. Clicking Download on an album, playlist, artist page, or audiobook pulls up to **20 tracks concurrently** with a live counter and instant stop control.
 2. **Real Track Names Instead of Random Numbers or UUIDs**: Browsers often save blob audio streams as `550e8400-....mp3`. The extension reads page and API metadata and enforces `Artist - Title.mp3` (or `.flac`) filenames directly at download time, even in batches of 100+ tracks.
 3. **No Stray Player Track Included**: Batch downloads pull strictly from the opened list and never sneak in the unrelated track playing in the bottom player bar.
-4. **Automatic Folder per Album or Audiobook**: Toggle one switch in settings to place every album, playlist, or audiobook into its own subfolder (`<Base Folder>/<Album Name>/`).
-5. **Clean Code With No Trackers or Extra Tab Jumps**: Contains zero analytics endpoints, ad scripts, or `<all_urls>` host access — runs only on Yandex Music and Mail.ru Music, and opens settings directly inside a compact toolbar popup.
+4. **Zero Background Lag and Low Resource Usage**: Many extensions poll Chrome on repeating timers and force full-page style recalculations at 60 FPS even when idle. **MXR Audio Downloader** relies on native browser events with **0% idle CPU**, inspects only newly added track rows, stays dormant outside music pages, and caches album cover art once per collection.
+5. **Automatic Folder per Album or Audiobook**: Toggle one switch in settings to place every album, playlist, or audiobook into its own subfolder (`<Base Folder>/<Album Name>/`).
+6. **Clean Code With No Trackers or Extra Tab Jumps**: Contains zero analytics endpoints, ad scripts, or `<all_urls>` host access — runs only on Yandex Music and Mail.ru Music, and opens settings directly inside a compact toolbar popup.
 
 ### Key Capabilities
 

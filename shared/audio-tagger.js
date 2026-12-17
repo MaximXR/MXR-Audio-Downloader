@@ -22,7 +22,7 @@
       let pos = start;
       while (pos + 8 <= end) {
         let size = this.#readUint32BE(buf, pos) >>> 0;
-        const type = String.fromCharCode(...buf.slice(pos + 4, pos + 8));
+        const type = String.fromCharCode(buf[pos + 4], buf[pos + 5], buf[pos + 6], buf[pos + 7]);
         let dataStart = pos + 8;
         if (size === 1) {
           if (pos + 16 > end) break;
@@ -78,7 +78,7 @@
     }
 
     #parseStsz(box, buf) {
-      const data = buf.slice(box.dataStart + 4, box.start + box.size);
+      const data = buf.subarray(box.dataStart + 4, box.start + box.size);
       if (data.length < 8) return null;
       const sampleSize = this.#readUint32BE(data, 0) >>> 0;
       const sampleCount = this.#readUint32BE(data, 4) >>> 0;
@@ -92,7 +92,7 @@
     }
 
     #parseStsc(box, buf) {
-      const data = buf.slice(box.dataStart + 4, box.start + box.size);
+      const data = buf.subarray(box.dataStart + 4, box.start + box.size);
       if (data.length < 4) return [];
       const count = this.#readUint32BE(data, 0) >>> 0;
       const entries = [];
@@ -106,7 +106,7 @@
     }
 
     #parseCo64(box, buf) {
-      const data = buf.slice(box.dataStart + 4, box.start + box.size);
+      const data = buf.subarray(box.dataStart + 4, box.start + box.size);
       if (data.length < 4) return [];
       const count = this.#readUint32BE(data, 0) >>> 0;
       const offsets = [];
@@ -117,7 +117,7 @@
     }
 
     #parseStco(box, buf) {
-      const data = buf.slice(box.dataStart + 4, box.start + box.size);
+      const data = buf.subarray(box.dataStart + 4, box.start + box.size);
       if (data.length < 4) return [];
       const count = this.#readUint32BE(data, 0) >>> 0;
       const offsets = [];

@@ -14,21 +14,25 @@
     parsePlaylistResponse
   } = globalThis.YaMusicMailruApi;
 
-  const {
-    cleanText,
-    formatTrackLabel,
-    showBatchSummary,
-    ToastNotifier,
-    DownloadQueue
-  } = globalThis.YaMusicDownloadQueue;
+  const { cleanText, formatTrackLabel, showBatchSummary, observeBodyMutations, scanElements, ToastNotifier, DownloadQueue } =
+    globalThis.YaMusicDownloadQueue;
 
   const ROW_SELECTOR = ".song-item.song.songs-table[data-file]";
   const MUSIC_PATH_RE = /^\/(?:music|mail\/[^/]+\/music)(?:\/|$)/;
+  const MAX_TRACK_CACHE = 800;
+  const MAX_HYDRATED_URLS = 50;
 
   const streamUrlCache = new Map();
   const trackMetaCache = new Map();
   const hydratedUrls = new Set();
   let lastSeenHref = "";
+
+  function putCapped(collection, key, val, limit = MAX_TRACK_CACHE) {
+    if (!key) return;
+    if (collection.size >= limit && !collection.has(key)) collection.delete(collection.keys().next().value);
+    if (collection instanceof Set) collection.add(key);
+    else collection.set(key, val);
+  }
 
   function isMusicContext() {
     return (
@@ -42,7 +46,7 @@
       const txt = script.textContent;
       if (!txt || !txt.includes("moosic.my.mail.ru")) continue;
       for (const [hash, url] of extractStreamUrlsFromText(txt)) {
-        streamUrlCache.set(hash, url);
+        putCapped(streamUrlCache, hash, url);
       }
     }
   }
@@ -69,12 +73,8 @@
       if (!collectionCover && parsed.collectionCover) collectionCover = parsed.collectionCover;
 
       for (const track of parsed.tracks) {
-        if (track.fileHash && track.streamUrl) {
-          streamUrlCache.set(track.fileHash, track.streamUrl);
-        }
-        if (track.fileHash) {
-          trackMetaCache.set(track.fileHash, track);
-        }
+        if (track.fileHash && track.streamUrl) putCapped(streamUrlCache, track.fileHash, track.streamUrl);
+        if (track.fileHash) putCapped(trackMetaCache, track.fileHash, track);
         allTracks.push(track);
       }
 
@@ -90,7 +90,7 @@
   async function hydrateCurrentPageMetadata() {
     const href = location.href;
     if (hydratedUrls.has(href)) return;
-    hydratedUrls.add(href);
+    putCapped(hydratedUrls, href, null, MAX_HYDRATED_URLS);
 
     scanScriptsForStreamUrls();
 
@@ -106,9 +106,7 @@
         .then((r) => (r.ok ? r.text() : ""))
         .catch(() => "");
       if (html) {
-        for (const [hash, url] of extractStreamUrlsFromText(html)) {
-          streamUrlCache.set(hash, url);
-        }
+        for (const [hash, url] of extractStreamUrlsFromText(html)) putCapped(streamUrlCache, hash, url);
       }
     }
   }
@@ -276,8 +274,12 @@
     }
 
     static attachRowButton(row, queue) {
+      if (row.classList.contains("_yamusic_ready")) return;
       if (row.closest(".l-music__player")) return;
-      if (row.querySelector("._yamusic_mailru_row_btn")) return;
+      if (row.querySelector("._yamusic_mailru_row_btn")) {
+        row.classList.add("_yamusic_ready");
+        return;
+      }
 
       const timeCol = row.querySelector(".songs-table__row__col--time");
       const iconsCol = row.querySelector(".songs-table__row__col--icons");
@@ -317,6 +319,7 @@
       } else {
         rowContainer.appendChild(col);
       }
+      row.classList.add("_yamusic_ready");
     }
 
     static attachSongHeaderButton(headerEl, queue) {
@@ -506,48 +509,45 @@
 
   class MailruApp {
     #queue = new DownloadQueue();
+    #i18nInitialized = false;
+    #playlistControlsEl = null;
+    #songHeaderEl = null;
 
-    #scan() {
+    #scan(roots = null) {
       if (!isMusicContext()) return;
+      if (!this.#i18nInitialized) {
+        this.#i18nInitialized = true;
+        initClient(() => applyDom(document));
+      }
 
       if (location.href !== lastSeenHref) {
         lastSeenHref = location.href;
         hydrateCurrentPageMetadata();
       }
 
-      for (const row of document.querySelectorAll(ROW_SELECTOR)) {
-        MailruUi.attachRowButton(row, this.#queue);
-      }
+      scanElements(ROW_SELECTOR, (row) => MailruUi.attachRowButton(row, this.#queue), roots);
 
-      const playlistControls = document.querySelector(".b-music__playlist-header__controls");
-      if (playlistControls) {
-        MailruUi.attachPlaylistBatchButton(playlistControls, this.#queue);
+      if (!this.#playlistControlsEl?.isConnected) {
+        this.#playlistControlsEl = document.querySelector(".b-music__playlist-header__controls");
       }
+      if (this.#playlistControlsEl) MailruUi.attachPlaylistBatchButton(this.#playlistControlsEl, this.#queue);
 
-      const songHeader = document.querySelector(".b-music__section.b-music__song--header.song[data-file]");
-      if (songHeader) {
-        MailruUi.attachSongHeaderButton(songHeader, this.#queue);
+      if (!this.#songHeaderEl?.isConnected) {
+        this.#songHeaderEl = document.querySelector(".b-music__section.b-music__song--header.song[data-file]");
       }
+      if (this.#songHeaderEl) MailruUi.attachSongHeaderButton(this.#songHeaderEl, this.#queue);
 
       MailruUi.syncPlayerButton(this.#queue);
     }
 
     launch() {
-      initClient(() => applyDom(document));
       const start = () => {
         this.#scan();
-        new MutationObserver(() => this.#scan()).observe(document.body, {
-          childList: true,
-          subtree: true
-        });
+        observeBodyMutations((roots) => this.#scan(roots));
         window.addEventListener("popstate", () => this.#scan());
       };
-
-      if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", start);
-      } else {
-        start();
-      }
+      if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+      else start();
     }
   }
 
