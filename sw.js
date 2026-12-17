@@ -1,6 +1,7 @@
 try {
   importScripts(
     "/shared/filename.js",
+    "/shared/i18n.js",
     "/shared/yamusic-api.js",
     "/shared/mailru-api.js",
     "/content/tag.js",

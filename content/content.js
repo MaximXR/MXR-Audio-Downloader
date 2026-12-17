@@ -2,6 +2,7 @@
   "use strict";
 
   const extApi = globalThis.browser || globalThis.chrome;
+  const { t, applyDom, initClient } = globalThis.YaMusicI18n;
   const { extractTrackIdFromHref } = globalThis.YaMusicApi;
   const {
     cleanText,
@@ -117,7 +118,8 @@
       const firstBtn = controlsEl.querySelector("button");
       const btn = document.createElement("div");
       btn.classList.add("_yamusic_save_next");
-      btn.title = "Скачать";
+      btn.dataset.i18nTitle = "btnDownloadTitle";
+      btn.title = t("btnDownloadTitle");
       btn.style.backgroundImage = `url('chrome-extension://${extApi.runtime.id}/images/save_icon.svg')`;
       controlsEl.insertBefore(btn, firstBtn || null);
       return btn;
@@ -150,7 +152,8 @@
       const btn = document.createElement("button");
       btn.classList.add("_yamusic_save_all");
       btn.type = "button";
-      btn.title = "Скачать все треки";
+      btn.dataset.i18nTitle = "btnDownloadAllTitle";
+      btn.title = t("btnDownloadAllTitle");
 
       const isArtistHeader = containerEl.matches('[class*="PageHeaderArtist_controls__"]');
       if (playControl) {
@@ -177,7 +180,8 @@
       iconEl.style.backgroundImage = `url('chrome-extension://${extApi.runtime.id}/images/save_icon.svg')`;
 
       const labelEl = document.createElement("span");
-      labelEl.textContent = "Скачать";
+      labelEl.dataset.i18n = "btnDownloadLabel";
+      labelEl.textContent = t("btnDownloadLabel");
       btn.appendChild(iconEl);
       btn.appendChild(labelEl);
 
@@ -202,7 +206,9 @@
             const isHeaderless =
               !document.querySelector('[class*="CommonPageHeader_playControl"], [class*="PageHeaderArtist_playControl"]') &&
               pageContent;
-            labelEl.textContent = isHeaderless ? "Скачать все треки" : "Скачать";
+            const key = isHeaderless ? "btnDownloadAllLabel" : "btnDownloadLabel";
+            labelEl.dataset.i18n = key;
+            labelEl.textContent = t(key);
           }
         }, 3000);
       };
@@ -216,8 +222,10 @@
             frameEl = null;
           }
           btn.classList.remove("_processing", "_can-abort");
-          labelEl.textContent = "Загрузка остановлена";
-          btn.title = "Скачать все треки";
+          delete labelEl.dataset.i18n;
+          labelEl.textContent = t("btnStoppedLabel");
+          btn.dataset.i18nTitle = "btnDownloadAllTitle";
+          btn.title = t("btnDownloadAllTitle");
           resetLabelLater();
           return;
         }
@@ -226,15 +234,16 @@
 
         aborted = false;
         btn.classList.add("_processing");
+        delete labelEl.dataset.i18n;
 
         const pageUrl = location.href;
         if (!/\/(?:playlists|album|artist)\/|\/chart(?:\/|$)/.test(pageUrl)) {
-          labelEl.textContent = "Не тот тип страницы";
+          labelEl.textContent = t("btnWrongPageLabel");
           btn.classList.remove("_processing");
           return;
         }
 
-        labelEl.textContent = "Загрузка...";
+        labelEl.textContent = t("btnLoadingListLabel");
         document.getElementById("_yamusic_iframe")?.remove();
 
         const iframe = document.createElement("iframe");
@@ -252,7 +261,7 @@
         const frameDoc = iframe.contentDocument || iframe.contentWindow?.document;
         const frameWin = iframe.contentWindow;
         if (!frameDoc || !frameWin) {
-          labelEl.textContent = "Ошибка доступа";
+          labelEl.textContent = t("btnAccessErrorLabel");
           btn.classList.remove("_processing");
           iframe.remove();
           frameEl = null;
@@ -274,7 +283,7 @@
 
         const trackButtons = frameDoc.querySelectorAll(BATCH_TRACK_BUTTON_SELECTOR);
         if (trackButtons.length === 0) {
-          labelEl.textContent = "Треки не найдены";
+          labelEl.textContent = t("btnNoTracksLabel");
           btn.classList.remove("_processing");
           iframe.remove();
           frameEl = null;
@@ -282,7 +291,8 @@
         }
 
         btn.classList.add("_can-abort");
-        btn.title = "Остановить скачивание";
+        btn.dataset.i18nTitle = "btnStopTitle";
+        btn.title = t("btnStopTitle");
 
         let completedCount = 0;
         const failedEntries = [];
@@ -292,10 +302,10 @@
         const updateProgressLabel = () => {
           if (!btn.classList.contains("_can-abort")) return;
           if (hovering) {
-            labelEl.textContent = "Остановить";
+            labelEl.textContent = t("btnStopLabel");
           } else {
             const current = completedCount < totalCount ? completedCount + 1 : totalCount;
-            labelEl.textContent = `Скачиваем ${current}/${totalCount}`;
+            labelEl.textContent = t("btnProgressLabel", current, totalCount);
           }
         };
 
@@ -320,7 +330,7 @@
         window.top.document.addEventListener("_yamusic_file_done", onFileDone);
         btn.addEventListener("mouseenter", onMouseEnter);
         btn.addEventListener("mouseleave", onMouseLeave);
-        labelEl.textContent = `Скачиваем 1/${totalCount}`;
+        labelEl.textContent = t("btnProgressLabel", 1, totalCount);
 
         for (const trackBtn of trackButtons) {
           if (aborted) {
@@ -350,15 +360,18 @@
         }
         btn.classList.remove("_processing", "_can-abort");
         btn.classList.add("_success");
-        btn.title = "Скачать все треки";
-        labelEl.textContent = "Загрузка завершена";
+        btn.dataset.i18nTitle = "btnDownloadAllTitle";
+        btn.title = t("btnDownloadAllTitle");
+        labelEl.dataset.i18n = "btnDoneLabel";
+        labelEl.textContent = t("btnDoneLabel");
         showBatchSummary(totalCount, failedEntries);
       });
 
       if (playControl) {
         playControl.after(btn);
       } else if (tracksPageContent) {
-        labelEl.textContent = "Скачать все треки";
+        labelEl.dataset.i18n = "btnDownloadAllLabel";
+        labelEl.textContent = t("btnDownloadAllLabel");
         const heading = document.querySelector(
           'div[class*="ArtistTracksPage_root__"] > header > div[class*="TextHeader_staticItem__"] > h1, div[class*="ChartTracksPage_root__"] > header > div[class*="TextHeader_staticItem__"] > h1'
         );
@@ -436,7 +449,8 @@
 
       const btn = document.createElement("div");
       btn.classList.add("_yamusic_save_next", "_yamusic_save_next_player");
-      btn.title = "Скачать текущий трек";
+      btn.dataset.i18nTitle = "btnPlayerDownloadTitle";
+      btn.title = t("btnPlayerDownloadTitle");
       btn.dataset.trackHref = href;
       const iconUrl = extApi.runtime.getURL("images/save_icon.svg");
       btn.style.webkitMaskImage = `url('${iconUrl}')`;
@@ -470,6 +484,7 @@
     }
 
     launch() {
+      initClient(() => applyDom(document));
       if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", () => this.#init());
       } else {

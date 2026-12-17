@@ -1,5 +1,19 @@
 # История изменений / Changelog
 
+## [1.1.0] - 2026-12-17
+
+### Русский
+- Полная локализация расширения на 11 официальных языков Chrome (`ru`, `en`, `zh_CN`, `uk`, `tr`, `de`, `es`, `fr`, `pt_BR`, `ja`, `pl`) с автоопределением по языку браузера и компактным переключателем 🌐 в правом верхнем углу настроек.
+- В шапку окна настроек добавлены кнопки **GitHub** (открыть репозиторий) и **Поделиться** (скопировать ссылку без сдвига интерфейса).
+- Устранена ошибка `Unchecked runtime.lastError: Could not establish connection` в `offscreen/offscreen.html` за счёт обработчика `offscreenKeepAlive`.
+- Обновлена документация `README.md` (поддержка Яндекс Музыки и Mail.ru Music, отличия и ограничения Chrome).
+
+### English
+- Added full 11-language localization (`en`, `ru`, `zh_CN`, `uk`, `tr`, `de`, `es`, `fr`, `pt_BR`, `ja`, `pl`) with automatic browser detection and a compact 🌐 globe switcher in the popup header.
+- Added **GitHub** (open repository) and **Share** (Zero-CLS link copy) buttons to the settings popup header.
+- Fixed `Unchecked runtime.lastError: Could not establish connection` in `offscreen/offscreen.html` by handling `offscreenKeepAlive` port connections cleanly.
+- Updated `README.md` highlighting Yandex Music & Mail.ru Music support, key differentiators, and Chrome folder limitations.
+
 ## [1.0.0] - 2026-12-17
 
 ### Русский

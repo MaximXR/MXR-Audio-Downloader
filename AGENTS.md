@@ -10,8 +10,8 @@
 | Background | `background/bg.js` | `PROVIDER_RESOLVERS` (`yandex`, `mailru`), `onDeterminingFilename`, storage defaults |
 | Offscreen | `offscreen/offscreen.html`, `offscreen/offscreen.js` | Parallel CDN fetch (with HTTP status), tagging, extension-origin `blob:` URLs |
 | Content Adapters | `content/content.js`, `content/mailru.js`, `content/content.css` | Yandex Music & Mail.ru DOM extractors + UI controls + toast styles |
-| Shared SSOT | `shared/filename.js`, `shared/download-queue.js`, `shared/*-api.js`, `shared/audio-tagger.js` | Filename & folder sanitizer, 20-slot queue + toasts, API parsers, ID3/FLAC tagger |
-| Popup Options UI | `options/options.html`, `options/options.css`, `options/options.js` | Compact toolbar popup settings (`format`, `quality`, `tags`, `position`, `albumFolder`, `folder`, `path`, `cover`) |
+| Shared SSOT | `shared/filename.js`, `shared/i18n.js`, `shared/download-queue.js`, `shared/*-api.js`, `shared/audio-tagger.js` | Filename & folder sanitizer, 11-language i18n (`_locales/`), 20-slot queue + toasts, API parsers, tagger |
+| Popup Options UI | `options/options.html`, `options/options.css`, `options/options.js` | Compact popup settings + top-right language globe, GitHub & share controls |
 
 ## 2. Directory Tree
 
@@ -20,6 +20,7 @@ MXR-Audio-Downloader/
 ├── AGENTS.md                  # Architecture passport (<= 140 lines)
 ├── manifest.json              # MV3 manifest (permissions: storage, downloads, offscreen; default_popup)
 ├── sw.js                      # Service worker bootstrap (importScripts)
+├── _locales/                  # 11 official Chrome i18n dictionaries (en default + ru, zh_CN, uk, tr, de, es, fr, pt_BR, ja, pl)
 ├── build.bat                  # Run tests & build clean POSIX-path ZIP into dist/
 ├── background/
 │   └── bg.js                  # Download orchestrator, PROVIDER_RESOLVERS, onDeterminingFilename
@@ -33,6 +34,7 @@ MXR-Audio-Downloader/
 │   └── tag.js                 # Third-party browserId3Writer UMD bundle
 ├── shared/
 │   ├── filename.js            # SSOT filename, albumFolder & path sanitization
+│   ├── i18n.js                # SSOT localization helper (auto chrome.i18n + manual globe override)
 │   ├── download-queue.js      # SSOT 20-worker DownloadQueue + ToastNotifier (451/error alerts)
 │   ├── yamusic-api.js         # SSOT Yandex HMAC-SHA256 get-file-info signer & metadata merger
 │   ├── mailru-api.js          # SSOT Mail.ru playlist/stream URL parser
@@ -51,6 +53,7 @@ MXR-Audio-Downloader/
 | Задача | Единственная точка правки (SSOT) | Связанные адаптеры |
 | :--- | :--- | :--- |
 | Санитизация и шаблон имени файла / подпапок | `shared/filename.js` | `background/bg.js`, `options/options.js` |
+| Переводы и переключение языка (11 локалей) | `shared/i18n.js`, `_locales/*/messages.json` | `manifest.json`, `options/*`, `content/*`, `shared/download-queue.js`, `background/bg.js` |
 | 20-поточная очередь и тост-уведомления (451/ошибки) | `shared/download-queue.js` | `content/content.js`, `content/mailru.js`, `content/content.css` |
 | Подпись `get-file-info`, парсинг `/tracks`, обложки | `shared/yamusic-api.js` | `background/bg.js`, `content/content.js` |
 | API плейлистов и извлечение `k2`-ссылок Mail.ru | `shared/mailru-api.js` | `background/bg.js`, `content/mailru.js` |

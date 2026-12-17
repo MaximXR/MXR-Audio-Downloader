@@ -1,31 +1,14 @@
 (() => {
   "use strict";
 
+  const { cleanTrackId, buildDownloadFilename, buildFallbackFilename } = globalThis.YaMusicFilename;
+  const { YANDEX_HEADERS, normalizeCoverUrl, buildFileInfoUrl, parseApiTrackMetadata, mergeTrackMetadata } = globalThis.YaMusicApi;
   const {
-    cleanTrackId,
-    buildDownloadFilename,
-    buildFallbackFilename
-  } = globalThis.YaMusicFilename;
-
-  const {
-    YANDEX_HEADERS,
-    normalizeCoverUrl,
-    buildFileInfoUrl,
-    parseApiTrackMetadata,
-    mergeTrackMetadata
-  } = globalThis.YaMusicApi;
-
-  const {
-    MAILRU_AJAX_HEADERS,
-    extractFileHashFromUrl,
-    normalizeMailruUrl,
-    extractCoverFromStyle,
-    buildPlaylistApiUrl,
-    buildDirectStreamFallbackUrl,
-    parsePlaylistResponse
+    MAILRU_AJAX_HEADERS, extractFileHashFromUrl, normalizeMailruUrl,
+    extractCoverFromStyle, buildPlaylistApiUrl, buildDirectStreamFallbackUrl, parsePlaylistResponse
   } = globalThis.YaMusicMailruApi;
-
   const { packageAudioBuffer } = globalThis.YaMusicTagger;
+  const { VALID_LOCALES } = globalThis.YaMusicI18n;
 
   const OFFSCREEN_PATH = "offscreen/offscreen.html";
   const TRACK_META_TTL_MS = 15 * 60 * 1000;
@@ -34,14 +17,8 @@
   const UUID_BASENAME_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.[a-z0-9]+)?$/i;
 
   const STORAGE_DEFAULTS = {
-    format: "mp3",
-    quality: "hq",
-    tags: true,
-    position: false,
-    albumFolder: false,
-    folder: false,
-    path: "",
-    cover: "400x400"
+    lang: "auto", format: "mp3", quality: "hq", tags: true,
+    position: false, albumFolder: false, folder: false, path: "", cover: "400x400"
   };
 
   const promisify = (fn) => (...args) =>
@@ -71,6 +48,7 @@
   const pendingByUrl = new Map();
   const pendingById = new Map();
   const trackMetaCache = new Map();
+  const localeCache = new Map();
 
   function sweepStalePending() {
     const cutoff = nowMs() - PENDING_TTL_MS;
@@ -79,9 +57,17 @@
     }
   }
 
-  function revokeOffscreenBlob(blobUrl) {
+  async function revokeOffscreenBlob(blobUrl) {
     if (!blobUrl || !String(blobUrl).startsWith("blob:")) return;
-    chrome.runtime.sendMessage({ target: "offscreen", action: "revokeBlob", blobUrl }).catch(() => {});
+    try {
+      if (chrome.runtime.getContexts) {
+        const ctx = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
+        if (ctx.length === 0) return;
+      }
+      await chrome.runtime.sendMessage({ target: "offscreen", action: "revokeBlob", blobUrl });
+    } catch {
+      // Offscreen document already closed.
+    }
   }
 
   // Register synchronously at top level so MV3 wakes reliably for filename & lifecycle events.
@@ -349,7 +335,7 @@
           ok: false,
           statusCode,
           blocked: statusCode === 451 || statusCode === 403,
-          error: statusCode ? `Трек недоступен (HTTP ${statusCode})` : "Трек недоступен (нет ссылки на поток)"
+          errorKey: statusCode ? undefined : "errNoStreamUrl"
         };
       }
 
@@ -375,7 +361,7 @@
           ok: false,
           blocked: true,
           statusCode: 451,
-          reason: "Заблокирован правообладателем"
+          reasonKey: "errBlockedReason"
         };
       }
 
@@ -389,7 +375,7 @@
               ok: false,
               blocked: true,
               statusCode: 451,
-              reason: "Заблокирован правообладателем"
+              reasonKey: "errBlockedReason"
             };
           }
           streamUrl = apiTrack.streamUrl;
@@ -400,7 +386,7 @@
         streamUrl = buildDirectStreamFallbackUrl(fileHash);
       }
       if (!streamUrl) {
-        return { ok: false, error: "Не найдена ссылка на MP3-поток" };
+        return { ok: false, errorKey: "errNoMp3StreamUrl" };
       }
 
       const coverUrl = extractCoverFromStyle(resolved.coverUrl);
@@ -502,11 +488,26 @@
     checkBrowserDownloadStatus: (msg) =>
       new Promise((resolve) => {
         chrome.downloads.search({ id: msg.downloadId }, (items) => {
+          void chrome.runtime?.lastError;
           const item = items?.[0];
           const isFinished = !item || item.state === "complete" || item.state === "interrupted";
           resolve({ isFinished });
         });
-      })
+      }),
+    getLocaleMessages: async (msg) => {
+      const lang = String(msg?.lang || "");
+      if (!VALID_LOCALES.has(lang)) return { ok: false, error: "Unsupported locale" };
+      if (localeCache.has(lang)) return { ok: true, dict: localeCache.get(lang) };
+      try {
+        const res = await fetch(chrome.runtime.getURL(`_locales/${lang}/messages.json`));
+        if (!res.ok) return { ok: false, error: "Locale fetch failed" };
+        const dict = await res.json();
+        localeCache.set(lang, dict);
+        return { ok: true, dict };
+      } catch {
+        return { ok: false, error: "Locale fetch failed" };
+      }
+    }
   };
 
   async function initStorageDefaults() {
@@ -516,6 +517,13 @@
       }
     }
   }
+
+  chrome.runtime.onConnect?.addListener((port) => {
+    if (port.name !== "offscreenKeepAlive") return;
+    port.onDisconnect.addListener(() => {
+      void chrome.runtime?.lastError;
+    });
+  });
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!msg || msg.target === "offscreen") return false;

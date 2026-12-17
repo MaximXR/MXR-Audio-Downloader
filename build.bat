@@ -20,7 +20,7 @@ copy /y README.md "%STAGE%\" >nul
 copy /y CHANGELOG.md "%STAGE%\" >nul
 copy /y LICENSE "%STAGE%\" >nul
 
-for %%D in (background content images offscreen options shared) do (
+for %%D in (_locales background content images offscreen options shared) do (
   xcopy /e /i /y /q "%%D" "%STAGE%\%%D\" >nul
 )
 

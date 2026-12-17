@@ -9,6 +9,8 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 const require = createRequire(import.meta.url);
 
 const filenameApi = require(path.join(ROOT, "shared/filename.js"));
+const i18nApi = require(path.join(ROOT, "shared/i18n.js"));
+const ruMessages = JSON.parse(fs.readFileSync(path.join(ROOT, "_locales/ru/messages.json"), "utf8"));
 const yamusicApi = require(path.join(ROOT, "shared/yamusic-api.js"));
 const mailruApi = require(path.join(ROOT, "shared/mailru-api.js"));
 const tagJsCode = fs.readFileSync(path.join(ROOT, "content/tag.js"), "utf8");
@@ -223,6 +225,7 @@ test("Audio Tagger SSOT: tags MP3 cleanly without NaN TYER and demuxes synthetic
 
 test("Background download orchestrator: preserves filename via onDeterminingFilename without stripped APIs", async () => {
   let onMessageListener = null;
+  let onConnectListener = null;
   let onDeterminingFilenameListener = null;
   let onChangedListener = null;
   const revokedUrls = [];
@@ -249,6 +252,7 @@ test("Background download orchestrator: preserves filename via onDeterminingFile
       getManifest: () => ({ version: "1.0.0" }),
       getContexts: async () => [{ contextType: "OFFSCREEN_DOCUMENT" }],
       onInstalled: { addListener: () => {} },
+      onConnect: { addListener: (fn) => { onConnectListener = fn; } },
       onMessage: { addListener: (fn) => { onMessageListener = fn; } },
       sendMessage: async (msg) => {
         if (msg.target === "offscreen" && msg.action === "prepareBlob") {
@@ -342,7 +346,13 @@ test("Background download orchestrator: preserves filename via onDeterminingFile
   };
 
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, "sw.js"), "utf8"), sandbox, { filename: "sw.js" });
-  assert.ok(onMessageListener && onDeterminingFilenameListener && onChangedListener);
+  assert.ok(onMessageListener && onConnectListener && onDeterminingFilenameListener && onChangedListener);
+  let disconnectAttached = false;
+  onConnectListener({
+    name: "offscreenKeepAlive",
+    onDisconnect: { addListener: () => { disconnectAttached = true; } }
+  });
+  assert.equal(disconnectAttached, true);
 
   const response = await new Promise((resolve) => {
     const keepOpen = onMessageListener(
@@ -363,6 +373,7 @@ test("Background download orchestrator: preserves filename via onDeterminingFile
   assert.equal(suggestions[0]?.conflictAction, "overwrite");
 
   onChangedListener({ id: 42, state: { current: "complete" } });
+  await new Promise((r) => setImmediate(r));
   assert.deepEqual(revokedUrls, [blobUuidUrl]);
 
   // Verify Mail.ru provider preserves filename + albumFolder and surfaces IsRestricted as 451.
@@ -459,6 +470,7 @@ test("Shared queue & ToastNotifier: runs 20 concurrent downloads and displays to
     dispatchEvent: (ev) => dispatchedDone.push(ev.type)
   };
 
+  const i18nCode = fs.readFileSync(path.join(ROOT, "shared/i18n.js"), "utf8");
   const sandbox = {
     YaMusicApi: yamusicApi,
     window: { top: { document: fakeDoc } },
@@ -472,6 +484,7 @@ test("Shared queue & ToastNotifier: runs 20 concurrent downloads and displays to
     },
     clearTimeout,
     browser: {
+      i18n: { getMessage: (k) => ruMessages[k]?.message || "" },
       runtime: {
         id: "ext-id",
         lastError: null,
@@ -504,6 +517,7 @@ test("Shared queue & ToastNotifier: runs 20 concurrent downloads and displays to
     if (type === "click") clickHandler = fn;
   };
 
+  vm.runInNewContext(i18nCode, sandbox, { filename: "shared/i18n.js" });
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, "shared/download-queue.js"), "utf8"), sandbox, {
     filename: "shared/download-queue.js"
   });
@@ -612,6 +626,7 @@ test("Mail.ru content adapter: injects row/playlist buttons and sends Mail.ru tr
 
   const sandbox = {
     YaMusicMailruApi: mailruApi,
+    YaMusicI18n: i18nApi,
     YaMusicDownloadQueue: {
       cleanText: (el) => el?.textContent?.trim() || "",
       formatTrackLabel: (m) => `${m.artist} — ${m.title}`,
@@ -767,8 +782,9 @@ test("Offscreen worker: fetches audio & cover in parallel, tags Blob and revokes
   assert.deepEqual(revokedUrls, [prep.blobUrl]);
 });
 
-test("Options UI: rejects absolute drive paths with hint & preserves nested relative subfolders", () => {
+test("Options UI: rejects absolute paths, preserves subfolders & copies repo share link", async () => {
   const storageState = { path: "Music" };
+  const copiedUrls = [];
   const elements = new Map();
   let domReadyCb = null;
 
@@ -793,7 +809,11 @@ test("Options UI: rejects absolute drive paths with hint & preserves nested rela
     "tags",
     "position",
     "albumFolder",
-    "userFolder"
+    "userFolder",
+    "langSelect",
+    "copyRepoBtn",
+    "copyRepoLabel",
+    "repoLink"
   ]) {
     const listeners = {};
     elements.set(id, {
@@ -810,23 +830,57 @@ test("Options UI: rejects absolute drive paths with hint & preserves nested rela
 
   const sandbox = {
     YaMusicFilename: filenameApi,
+    YaMusicI18n: i18nApi,
+    navigator: {
+      clipboard: {
+        writeText: async (text) => { copiedUrls.push(text); }
+      }
+    },
+    setTimeout: (fn, ms, ...args) => {
+      const h = setTimeout(fn, ms, ...args);
+      h.unref?.();
+      return h;
+    },
+    clearTimeout,
+    location: { protocol: "chrome-extension:" },
+    fetch: async (url) => {
+      const locMatch = String(url).match(/_locales\/([^/]+)\/messages\.json/);
+      if (locMatch) {
+        return {
+          ok: true,
+          json: async () => JSON.parse(fs.readFileSync(path.join(ROOT, `_locales/${locMatch[1]}/messages.json`), "utf8"))
+        };
+      }
+      return { ok: false };
+    },
     document: {
       getElementById: (id) => elements.get(id) || null,
+      querySelectorAll: () => [],
       addEventListener: (t, fn) => { if (t === "DOMContentLoaded") domReadyCb = fn; }
     },
     browser: {
+      i18n: { getMessage: (k) => ruMessages[k]?.message || "" },
+      runtime: { getURL: (p) => `chrome-extension://ext-id/${p}` },
       storage: {
+        onChanged: { addListener: () => {} },
         local: {
-          get: (_keys, cb) => cb({ ...storageState }),
+          get: (keys, cb) => {
+            if (typeof keys === "string") cb({ [keys]: storageState[keys] });
+            else cb({ ...storageState });
+          },
           set: (obj, cb) => { Object.assign(storageState, obj); cb?.(); }
         }
       }
     }
   };
   sandbox.globalThis = sandbox;
+  i18nApi.setOverrideDict(ruMessages, "ru");
 
   const folderInput = elements.get("folderName");
   const folderHint = elements.get("folderHint");
+  const copyBtn = elements.get("copyRepoBtn");
+  const copyLabel = elements.get("copyRepoLabel");
+  elements.get("repoLink").href = "https://github.com/MaximXR/MXR-Audio-Downloader";
   folderHint.textContent = "Файлы сохраняются внутри стандартной папки загрузок Chrome (chrome://settings/downloads).";
 
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, "options/options.js"), "utf8"), sandbox, {
@@ -864,4 +918,89 @@ test("Options UI: rejects absolute drive paths with hint & preserves nested rela
   assert.equal(folderInput.classList.contains("is-invalid"), false);
   assert.equal(folderHint.classList.contains("is-error"), false);
   assert.match(folderHint.textContent, /стандартной папки загрузок Chrome/);
+
+  // Share button copies GitHub URL via SSOT link element without mutating storage.
+  copyBtn.trigger("click");
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(copiedUrls, ["https://github.com/MaximXR/MXR-Audio-Downloader"]);
+  assert.equal(copyBtn.classList.contains("is-copied"), true);
+  assert.equal(copyLabel.textContent, "Скопировано ✓");
+  i18nApi.setOverrideDict(null, "auto");
+});
+
+test("Background & shared i18n: serves requested locale JSON via getLocaleMessages and translates strings live", async () => {
+  let onMessageListener = null;
+  const storageState = { lang: "ja" };
+  let storageChangedCb = null;
+
+  const chromeMock = {
+    runtime: {
+      id: "ext-id",
+      lastError: null,
+      getURL: (p) => `chrome-extension://ext-id/${p}`,
+      getManifest: () => ({ version: "1.0.0" }),
+      onInstalled: { addListener: () => {} },
+      onConnect: { addListener: () => {} },
+      onMessage: { addListener: (fn) => { onMessageListener = fn; } },
+      sendMessage: (msg, cb) => {
+        onMessageListener(msg, {}, cb);
+      }
+    },
+    offscreen: { createDocument: async () => {} },
+    storage: {
+      onChanged: { addListener: (fn) => { storageChangedCb = fn; } },
+      local: {
+        get: (keys, cb) => cb(typeof keys === "string" ? { [keys]: storageState[keys] } : { ...storageState }),
+        set: (obj, cb) => { Object.assign(storageState, obj); cb?.(); }
+      }
+    },
+    downloads: {
+      onDeterminingFilename: { addListener: () => {} },
+      onChanged: { addListener: () => {} },
+      download: (_o, cb) => cb(1),
+      search: (_q, cb) => cb([{ id: 1, state: "complete" }])
+    }
+  };
+
+  const sandbox = {
+    chrome: chromeMock,
+    TextEncoder, TextDecoder, Uint8Array, Uint16Array, DataView, ArrayBuffer, BigInt,
+    Headers, AbortController, URL, crypto, setTimeout, clearTimeout, btoa, atob,
+    fetch: async (url) => {
+      const m = String(url).match(/_locales\/([^/]+)\/messages\.json/);
+      if (m) {
+        return {
+          ok: true,
+          json: async () => JSON.parse(fs.readFileSync(path.join(ROOT, `_locales/${m[1]}/messages.json`), "utf8"))
+        };
+      }
+      return { ok: false };
+    }
+  };
+  sandbox.self = sandbox;
+  sandbox.globalThis = sandbox;
+  sandbox.importScripts = (...paths) => {
+    for (const rel of paths) {
+      const cleanRel = rel.replace(/^\//, "");
+      vm.runInNewContext(fs.readFileSync(path.join(ROOT, cleanRel), "utf8"), sandbox, { filename: cleanRel });
+    }
+  };
+
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, "sw.js"), "utf8"), sandbox, { filename: "sw.js" });
+
+  // Simulate content script i18n client fetching locale from background SW over message bus.
+  const clientSandbox = { browser: chromeMock, location: { protocol: "https:" }, document: { querySelectorAll: () => [] } };
+  clientSandbox.globalThis = clientSandbox;
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, "shared/i18n.js"), "utf8"), clientSandbox, { filename: "shared/i18n.js" });
+
+  let switched = null;
+  await clientSandbox.YaMusicI18n.initClient((lang) => { switched = lang; });
+  assert.equal(switched, "ja");
+  assert.equal(clientSandbox.YaMusicI18n.t("btnProgressLabel", 3, 10), "ダウンロード中 3/10");
+
+  // Switching globe to English updates translations live via storage.onChanged.
+  storageChangedCb({ lang: { newValue: "en" } }, "local");
+  await new Promise((r) => setImmediate(r));
+  assert.equal(switched, "en");
+  assert.equal(clientSandbox.YaMusicI18n.t("btnProgressLabel", 3, 10), "Downloading 3/10");
 });

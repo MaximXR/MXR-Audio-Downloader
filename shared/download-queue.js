@@ -2,6 +2,7 @@
   "use strict";
 
   const extApi = root.browser || root.chrome;
+  const { t } = root.YaMusicI18n;
   const MAX_CONCURRENT_DOWNLOADS = 20;
   const MAX_VISIBLE_TOASTS = 4;
 
@@ -38,18 +39,18 @@
     if (artist && title) return `${artist} — ${title}`;
     if (title) return title;
     if (artist) return artist;
-    return meta?.trackId ? `Трек ${meta.trackId}` : "Трек";
+    return meta?.trackId ? t("trackNumberLabel", meta.trackId) : t("trackFallbackLabel");
   }
 
   function formatFailureReason(result) {
-    if (!result) return "Не удалось скачать трек";
+    if (!result) return t("errDownloadFailed");
     if (result.blocked || result.statusCode === 451) {
-      return result.reason || "Заблокирован правообладателем (HTTP 451)";
+      return result.reasonKey ? t(result.reasonKey) : (result.reason || t("errBlockedCopyright"));
     }
     if (result.statusCode === 403 || result.statusCode === 404 || result.statusCode === 410) {
-      return `Трек недоступен (HTTP ${result.statusCode})`;
+      return t("errTrackUnavailableHttp", result.statusCode);
     }
-    return result.error || "Ошибка загрузки трека";
+    return (result.errorKey ? t(result.errorKey) : result.error) || t("errDownloadGeneric");
   }
 
   class ToastNotifier {
@@ -109,7 +110,7 @@
       const closeBtn = doc.createElement("button");
       closeBtn.type = "button";
       closeBtn.classList.add("_yamusic_toast_close");
-      closeBtn.setAttribute("aria-label", "Закрыть");
+      closeBtn.setAttribute("aria-label", t("toastCloseAria"));
       closeBtn.textContent = "×";
 
       let timer = null;
@@ -162,7 +163,7 @@
           ok: false,
           blocked: true,
           statusCode: 451,
-          reason: "Заблокирован правообладателем"
+          reasonKey: "errBlockedReason"
         };
         if (!callbacks.silentToast) {
           ToastNotifier.show({
@@ -250,10 +251,10 @@
       .slice(0, 3)
       .map((item) => item.label)
       .join(", ");
-    const extra = failedEntries.length > 3 ? ` и ещё ${failedEntries.length - 3}` : "";
+    const detailList = failedEntries.length > 3 ? t("batchSummaryMore", preview, failedEntries.length - 3) : preview;
     ToastNotifier.show({
-      title: `Скачано ${succeeded} из ${totalCount} (пропущено: ${failedEntries.length})`,
-      detail: `Недоступны или заблокированы: ${preview}${extra}`,
+      title: t("batchSummaryTitle", succeeded, totalCount, failedEntries.length),
+      detail: t("batchSummaryDetail", detailList),
       variant: "warning",
       durationMs: 9000
     });

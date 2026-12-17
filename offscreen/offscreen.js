@@ -12,6 +12,7 @@
       try {
         keepAlivePort = chrome.runtime.connect({ name: "offscreenKeepAlive" });
         keepAlivePort.onDisconnect.addListener(() => {
+          void chrome.runtime?.lastError;
           keepAlivePort = null;
         });
       } catch {

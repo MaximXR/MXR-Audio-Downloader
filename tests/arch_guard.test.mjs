@@ -18,6 +18,7 @@ const LINE_BUDGETS = {
   "options/options.html": 95,
   "options/options.js": 95,
   "shared/filename.js": 170,
+  "shared/i18n.js": 120,
   "shared/yamusic-api.js": 155,
   "shared/mailru-api.js": 145,
   "shared/download-queue.js": 325,
@@ -76,8 +77,8 @@ test("Arch-Guard 1: SSOT Routing & zero duplicate message handlers", () => {
   const registered = [...handlerBlock[1].matchAll(/^\s{4}([a-zA-Z0-9_]+)\s*:/gm)].map((m) => m[1]);
   assert.equal(new Set(registered).size, registered.length, "Duplicate message handlers in MESSAGE_HANDLERS");
 
-  const clientCorpus = [queue, content, mailru].join("\n");
-  const sentFromClients = [...clientCorpus.matchAll(/sendRuntimeMessage\(\{\s*message:\s*"([^"]+)"/g)].map((m) => m[1]);
+  const clientCorpus = [queue, content, mailru, readText("shared/i18n.js")].join("\n");
+  const sentFromClients = [...clientCorpus.matchAll(/send(?:Runtime)?Message\(\{\s*message:\s*"([^"]+)"/g)].map((m) => m[1]);
   for (const msgName of sentFromClients) {
     assert.ok(registered.includes(msgName), `Client script sends unregistered message: ${msgName}`);
   }
@@ -134,6 +135,8 @@ test("Arch-Guard 4: Topology, minimal permissions, popup UX & zero trackers", ()
     "Mail.ru batch UI must scope playlist buttons to playlist section"
   );
   assert.ok(bg.includes("chrome.downloads.onDeterminingFilename.addListener"), "bg.js must enforce filenames via onDeterminingFilename");
+  assert.ok(bg.includes("chrome.runtime.onConnect"), "bg.js must accept offscreenKeepAlive ports");
+  assert.ok(offscreen.includes("lastError"), "offscreen.js must read chrome.runtime.lastError on port disconnect");
   assert.ok(bg.includes("buildDownloadFilename"), "bg.js must use SSOT YaMusicFilename.buildDownloadFilename");
   assert.equal(/Math\.random\(\)\s*\)\s*\.\$\{/.test(bg), false, "bg.js must not generate random numeric filenames");
   assert.ok(
@@ -196,6 +199,51 @@ test("Arch-Guard 5: Encoding (0 BOM), docs portability & JS syntax", () => {
 
     if (relPath.endsWith(".js") && !relPath.startsWith("content/tag.js")) {
       execFileSync(process.execPath, ["--check", path.join(ROOT, relPath)], { stdio: "pipe" });
+    }
+  }
+});
+
+test("Arch-Guard 6: Chrome _locales parity (11 languages) & zero dangling i18n keys", () => {
+  const { VALID_LOCALES } = JSON.parse(
+    JSON.stringify({ VALID_LOCALES: ["ru", "en", "zh_CN", "uk", "tr", "de", "es", "fr", "pt_BR", "ja", "pl"] })
+  );
+  const localesDir = path.join(ROOT, "_locales");
+  const actualLocales = fs.readdirSync(localesDir).sort();
+  assert.deepEqual(actualLocales, [...VALID_LOCALES].sort(), "_locales dirs must match supported Chrome locales");
+
+  const enDict = JSON.parse(readText("_locales/en/messages.json"));
+  const enKeys = Object.keys(enDict).sort();
+  const extractPlaceholders = (str) => [...String(str).matchAll(/\{\d+\}/g)].map((m) => m[0]).sort();
+
+  for (const loc of actualLocales) {
+    const dict = JSON.parse(readText(`_locales/${loc}/messages.json`));
+    assert.deepEqual(Object.keys(dict).sort(), enKeys, `Locale ${loc} key mismatch with en`);
+    for (const key of enKeys) {
+      assert.equal(typeof dict[key]?.message, "string", `${loc}.${key}.message must be a string`);
+      assert.ok(dict[key].message.trim().length > 0, `${loc}.${key}.message must not be empty`);
+      assert.deepEqual(
+        extractPlaceholders(dict[key].message),
+        extractPlaceholders(enDict[key].message),
+        `Placeholder mismatch in ${loc}.${key}`
+      );
+    }
+  }
+
+  assert.ok(readText("build.bat").includes("_locales"), "build.bat must copy _locales into release archive");
+
+  const manifestRaw = readText("manifest.json");
+  for (const m of manifestRaw.matchAll(/__MSG_([a-zA-Z0-9_]+)__/g)) {
+    assert.ok(enDict[m[1]], `Missing manifest i18n key: ${m[1]}`);
+  }
+  const html = readText("options/options.html");
+  for (const m of html.matchAll(/data-i18n(?:-[a-z-]+)?="([^"]+)"/g)) {
+    assert.ok(enDict[m[1]], `Missing options.html i18n key: ${m[1]}`);
+  }
+  for (const rel of ["options/options.js", "shared/download-queue.js", "content/content.js", "content/mailru.js", "background/bg.js"]) {
+    const src = readText(rel);
+    for (const m of src.matchAll(/\bt\(\s*"([a-zA-Z0-9_]+)"|(?:errorKey|reasonKey|i18nTitle|i18nAriaLabel)\s*[:=]\s*"([a-zA-Z0-9_]+)"/g)) {
+      const key = m[1] || m[2];
+      assert.ok(enDict[key], `Missing i18n key '${key}' referenced in ${rel}`);
     }
   }
 });

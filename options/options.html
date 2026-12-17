@@ -3,86 +3,85 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>MXR Audio Downloader — Настройки</title>
+  <title data-i18n="optionsTitle">MXR Audio Downloader</title>
   <link rel="stylesheet" href="options.css">
   <script src="../shared/filename.js" defer></script>
+  <script src="../shared/i18n.js" defer></script>
   <script src="options.js" defer></script>
 </head>
 <body>
   <div class="container">
-    <h1>MXR Audio Downloader</h1>
+    <div class="popup-header">
+      <h1>MXR Audio Downloader</h1>
+      <div class="header-actions">
+        <a id="repoLink" class="header-pill" href="https://github.com/MaximXR/MXR-Audio-Downloader" target="_blank" rel="noopener noreferrer" data-i18n-title="openGithubTitle">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+          <span>GitHub</span>
+        </a>
+        <button type="button" id="copyRepoBtn" class="header-pill header-copy-btn" data-i18n-title="copyLinkTitle">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 3.5V3a1.5 1.5 0 0 0-1.5-1.5h-6A1.5 1.5 0 0 0 2 3v6A1.5 1.5 0 0 0 3.5 10.5H4"/></svg>
+          <span id="copyRepoLabel" data-i18n="shareBtn">Share</span>
+        </button>
+        <label class="header-pill header-lang" data-i18n-title="langLabel">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><ellipse cx="8" cy="8" rx="3" ry="6.5"/><path d="M1.8 6h12.4M1.8 10h12.4"/></svg>
+          <select id="langSelect" data-i18n-aria-label="langLabel"><option value="auto" data-i18n="langAuto">Auto</option><option value="ru">Русский</option><option value="en">English</option><option value="zh_CN">中文</option><option value="uk">Українська</option><option value="tr">Türkçe</option><option value="de">Deutsch</option><option value="es">Español</option><option value="fr">Français</option><option value="pt_BR">Português</option><option value="ja">日本語</option><option value="pl">Polski</option></select>
+        </label>
+      </div>
+    </div>
     <div class="settings-group">
       <div class="setting-row">
         <label class="setting-label" for="coverSize">
           <img class="settings-icon" src='data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" height="20" width="20"><circle cx="10" cy="10" r="4" stroke="%231d1d1f" stroke-width="2" fill="none"/><circle cx="10" cy="10" r="1.5" fill="%231d1d1f"/></svg>' alt="">
-          <span>Размер обложки аудиофайла</span>
+          <span data-i18n="settingCoverSize">Cover size</span>
         </label>
-        <select id="coverSize">
-          <option value="400x400" selected>400x400</option>
-          <option value="600x600">600x600</option>
-          <option value="800x800">800x800</option>
-          <option value="1000x1000">1000x1000</option>
-        </select>
+        <select id="coverSize"><option value="400x400" selected>400x400</option><option value="600x600">600x600</option><option value="800x800">800x800</option><option value="1000x1000">1000x1000</option></select>
       </div>
-
       <div class="setting-row">
         <label class="setting-label" for="audioFormat">
           <img class="settings-icon" src='data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" height="20" width="20"><path d="M4 15h12V7H4v8z" stroke="%231d1d1f" stroke-width="2" fill="none"/><path d="M7 10h2v3H7zm4 0h2v3h-2z" fill="%231d1d1f"/></svg>' alt="">
-          <span>Формат аудиофайлов</span>
+          <span data-i18n="settingAudioFormat">Audio format</span>
         </label>
-        <select id="audioFormat">
-          <option value="mp3" selected>MP3 (Сжатый)</option>
-          <option value="flac">FLAC (Без потерь)</option>
-        </select>
+        <select id="audioFormat"><option value="mp3" selected data-i18n="formatMp3">MP3</option><option value="flac" data-i18n="formatFlac">FLAC</option></select>
       </div>
-
       <div class="setting-row" id="qualityBlock">
         <label class="setting-label" for="bitrateQuality">
           <img class="settings-icon" src='data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" height="20" width="20"><circle cx="10" cy="10" r="5" stroke="%231d1d1f" stroke-width="2" fill="none"/><path d="M10 7v3l2 2" stroke="%231d1d1f" stroke-width="2" fill="none"/></svg>' alt="">
-          <span>Битрейт аудиофайлов</span>
+          <span data-i18n="settingBitrate">Audio bitrate</span>
         </label>
-        <select id="bitrateQuality">
-          <option value="lq">Низкое качество (192 kbps)</option>
-          <option value="hq" selected>Высокое качество (320 kbps)</option>
-        </select>
+        <select id="bitrateQuality"><option value="lq" data-i18n="bitrateLq">192 kbps</option><option value="hq" selected data-i18n="bitrateHq">320 kbps</option></select>
       </div>
-
       <div class="setting-row">
         <label class="setting-label" for="tags">
           <img class="settings-icon" src='data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" height="20" width="20"><path d="M4 7a1 1 0 0 1 1-1h4.5a1 1 0 0 1 .7.3l6.5 6.5a1 1 0 0 1 0 1.4l-4.5 4.5a1 1 0 0 1-1.4 0l-6.5-6.5A1 1 0 0 1 4 11.5V7z" stroke="%231d1d1f" stroke-width="2" fill="none"/><circle cx="7" cy="9" r="1" fill="%231d1d1f"/></svg>' alt="">
-          <span>Скачивать аудиофайлы с тегами</span>
+          <span data-i18n="settingTags">Metadata tags</span>
         </label>
         <input type="checkbox" id="tags">
       </div>
-
       <div class="setting-row">
         <label class="setting-label" for="position">
           <img class="settings-icon" src='data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" height="20" width="20"><path d="M5 6h11M5 10h11M5 14h7" stroke="%231d1d1f" stroke-width="2" stroke-linecap="round"/></svg>' alt="">
-          <span>Добавлять номер трека в название</span>
+          <span data-i18n="settingPosition">Track number</span>
         </label>
         <input type="checkbox" id="position">
       </div>
-
       <div class="setting-row">
         <label class="setting-label" for="albumFolder">
           <img class="settings-icon" src='data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" height="20" width="20"><path d="M3 5a1 1 0 0 1 1-1h4l2 2h6a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5z" stroke="%231d1d1f" stroke-width="2" fill="none"/><path d="M10 9v4M8 11h4" stroke="%231d1d1f" stroke-width="1.8" stroke-linecap="round"/></svg>' alt="">
-          <span>Создавать папку для каждого альбома / плейлиста</span>
+          <span data-i18n="settingAlbumFolder">Folder per album</span>
         </label>
         <input type="checkbox" id="albumFolder">
       </div>
-
       <div class="setting-row no-border">
         <label class="setting-label" for="userFolder">
           <img class="settings-icon" src='data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" height="20" width="20"><path d="M3 5a1 1 0 0 1 1-1h4l2 2h6a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5z" stroke="%231d1d1f" stroke-width="2" fill="none"/></svg>' alt="">
-          <span>Сохранять в подпапку в «Загрузках»</span>
+          <span data-i18n="settingUserFolder">Subfolder in Downloads</span>
         </label>
         <input type="checkbox" id="userFolder">
       </div>
-
       <div id="folder" class="folder-input-block">
-        <span class="label-long">Подпапка (относительно папки загрузок Chrome)</span>
-        <input type="text" id="folderName" placeholder="например: \Music или Музыка/Рок" autocomplete="off">
-        <div id="folderHint" class="folder-hint">Файлы сохраняются внутри стандартной папки загрузок Chrome (chrome://settings/downloads).</div>
+        <span class="label-long" data-i18n="settingSubfolderLabel">Subfolder</span>
+        <input type="text" id="folderName" data-i18n-placeholder="settingSubfolderPlaceholder" autocomplete="off">
+        <div id="folderHint" class="folder-hint" data-i18n="folderHintDefault">Downloads subfolder</div>
       </div>
     </div>
   </div>

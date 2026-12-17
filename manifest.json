@@ -3,8 +3,9 @@
 	"minimum_chrome_version": "109",
 	"name": "MXR Audio Downloader",
 	"short_name": "MXR Audio",
-	"version": "1.0.0",
-	"description": "Быстрое 20-поточное скачивание треков, альбомов, плейлистов и аудиокниг с Яндекс Музыки и Mail.ru с сохранением названий, тегов, обложек и папок.",
+	"version": "1.1.0",
+	"default_locale": "en",
+	"description": "__MSG_extDescription__",
 	"icons": {
 		"128": "images/icon_128.png",
 		"48": "images/icon_48.png",
@@ -31,7 +32,7 @@
 	"content_scripts": [
 		{
 			"css": ["content/content.css"],
-			"js": ["shared/yamusic-api.js", "shared/download-queue.js", "content/content.js"],
+			"js": ["shared/yamusic-api.js", "shared/i18n.js", "shared/download-queue.js", "content/content.js"],
 			"matches": [
 				"*://music.yandex.ru/*",
 				"*://*.music.yandex.ru/*",
@@ -49,7 +50,7 @@
 		},
 		{
 			"css": ["content/content.css"],
-			"js": ["shared/mailru-api.js", "shared/download-queue.js", "content/mailru.js"],
+			"js": ["shared/mailru-api.js", "shared/i18n.js", "shared/download-queue.js", "content/mailru.js"],
 			"matches": ["*://my.mail.ru/*", "*://*.my.mail.ru/*"],
 			"all_frames": false,
 			"run_at": "document_idle"

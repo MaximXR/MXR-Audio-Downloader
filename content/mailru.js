@@ -2,6 +2,7 @@
   "use strict";
 
   const extApi = globalThis.browser || globalThis.chrome;
+  const { t, applyDom, initClient } = globalThis.YaMusicI18n;
   const {
     MAILRU_AJAX_HEADERS,
     extractPlaylistIdFromUrl,
@@ -253,11 +254,12 @@
   }
 
   class MailruUi {
-    static createPillButton(extraClass, defaultText, title) {
+    static createPillButton(extraClass, defaultTextKey, titleKey) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.classList.add("_yamusic_save_all", "_yamusic_mailru_pill", extraClass);
-      btn.title = title;
+      btn.dataset.i18nTitle = titleKey;
+      btn.title = t(titleKey);
 
       const icon = document.createElement("span");
       icon.classList.add("_yamusic_save_icon");
@@ -265,7 +267,8 @@
 
       const label = document.createElement("span");
       label.classList.add("_yamusic_mailru_pill_label");
-      label.textContent = defaultText;
+      label.dataset.i18n = defaultTextKey;
+      label.textContent = t(defaultTextKey);
 
       btn.appendChild(icon);
       btn.appendChild(label);
@@ -288,8 +291,10 @@
       btn.setAttribute("role", "button");
       btn.tabIndex = 0;
       btn.classList.add("_yamusic_save_next", "_yamusic_mailru_row_btn");
-      btn.title = "Скачать MP3";
-      btn.setAttribute("aria-label", "Скачать MP3");
+      btn.dataset.i18nTitle = "btnDownloadMp3";
+      btn.dataset.i18nAriaLabel = "btnDownloadMp3";
+      btn.title = t("btnDownloadMp3");
+      btn.setAttribute("aria-label", t("btnDownloadMp3"));
       buildSaveIconMaskStyle(btn);
 
       const triggerDownload = (event) => {
@@ -318,7 +323,7 @@
       const controls = headerEl.querySelector(".b-music__song--header__controls");
       if (!controls || controls.querySelector("._yamusic_mailru_song_btn")) return;
 
-      const { btn } = MailruUi.createPillButton("_yamusic_mailru_song_btn", "Скачать MP3", "Скачать трек");
+      const { btn } = MailruUi.createPillButton("_yamusic_mailru_song_btn", "btnDownloadMp3", "btnDownloadTrackTitle");
       btn.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -337,28 +342,36 @@
 
       const { btn, label } = MailruUi.createPillButton(
         "_yamusic_mailru_all",
-        "Скачать все",
-        "Скачать все треки плейлиста"
+        "btnDownloadAllShort",
+        "btnDownloadPlaylistTitle"
       );
 
       let running = false;
       let aborted = false;
       let resolveBatch = null;
 
-      const setIdleState = (text, cls = "") => {
+      const setIdleState = (textKeyOrText, cls = "", isKey = false) => {
         running = false;
         btn.disabled = false;
         btn.classList.remove("_processing", "_can-abort", "_success");
         if (cls) btn.classList.add(cls);
-        btn.title = "Скачать все треки плейлиста";
-        label.textContent = text;
+        btn.dataset.i18nTitle = "btnDownloadPlaylistTitle";
+        btn.title = t("btnDownloadPlaylistTitle");
+        if (isKey) {
+          label.dataset.i18n = textKeyOrText;
+          label.textContent = t(textKeyOrText);
+        } else {
+          delete label.dataset.i18n;
+          label.textContent = textKeyOrText;
+        }
       };
 
       btn.addEventListener("click", async () => {
         if (running) {
           aborted = true;
           btn.disabled = true;
-          label.textContent = "Остановка...";
+          delete label.dataset.i18n;
+          label.textContent = t("btnStoppingLabel");
           queue.abortPending();
           resolveBatch?.();
           return;
@@ -367,21 +380,22 @@
         aborted = false;
         running = true;
         btn.classList.add("_processing");
-        label.textContent = "Загрузка списка...";
+        delete label.dataset.i18n;
+        label.textContent = t("btnLoadingPlaylistLabel");
 
         const data = await fetchAllPlaylistTracks(playlistId);
         if (aborted) {
-          setIdleState("Остановлено");
+          setIdleState("btnStoppedShort", "", true);
           return;
         }
         if (!data || data.tracks.length === 0) {
-          setIdleState("Треки не найдены");
+          setIdleState("btnNoTracksLabel", "", true);
           ToastNotifier.show({
-            title: "Плейлист пуст или недоступен",
-            detail: "Не удалось получить список треков Mail.ru",
+            title: t("toastPlaylistEmptyTitle"),
+            detail: t("toastPlaylistEmptyDetail"),
             variant: "error"
           });
-          setTimeout(() => !running && setIdleState("Скачать все"), 2500);
+          setTimeout(() => !running && setIdleState("btnDownloadAllShort", "", true), 2500);
           return;
         }
 
@@ -391,8 +405,9 @@
         const failedEntries = [];
 
         btn.classList.add("_can-abort");
-        btn.title = "Остановить скачивание";
-        label.textContent = `⏹ Стоп · 0/${total}`;
+        btn.dataset.i18nTitle = "btnStopTitle";
+        btn.title = t("btnStopTitle");
+        label.textContent = t("btnMailruStopProgress", 0, total);
 
         await new Promise((resolve) => {
           resolveBatch = resolve;
@@ -413,7 +428,7 @@
                   failedEntries.push({ label: formatTrackLabel(meta) });
                 }
                 if (!aborted) {
-                  label.textContent = `⏹ Стоп · ${settled}/${total}`;
+                  label.textContent = t("btnMailruStopProgress", settled, total);
                 }
                 finishIfDone();
               }
@@ -426,16 +441,16 @@
         if (aborted) {
           const okCount = Math.max(0, settled - failedEntries.length);
           ToastNotifier.show({
-            title: `Остановлено: скачано ${okCount} из ${total}`,
+            title: t("toastStoppedSummary", okCount, total),
             variant: "warning"
           });
-          setIdleState("Остановлено");
-          setTimeout(() => !running && setIdleState("Скачать все"), 2500);
+          setIdleState("btnStoppedShort", "", true);
+          setTimeout(() => !running && setIdleState("btnDownloadAllShort", "", true), 2500);
           return;
         }
 
         const okCount = Math.max(0, total - failedEntries.length);
-        setIdleState(`Готово (${okCount}/${total})`, "_success");
+        setIdleState(t("btnDoneCountLabel", okCount, total), "_success");
         showBatchSummary(total, failedEntries);
       });
 
@@ -469,8 +484,10 @@
         "_yamusic_save_next",
         "_yamusic_mailru_player_btn"
       );
-      btn.title = "Скачать текущий трек (MP3)";
-      btn.setAttribute("aria-label", "Скачать текущий трек");
+      btn.dataset.i18nTitle = "btnPlayerDownloadMp3Title";
+      btn.dataset.i18nAriaLabel = "btnPlayerDownloadTitle";
+      btn.title = t("btnPlayerDownloadMp3Title");
+      btn.setAttribute("aria-label", t("btnPlayerDownloadTitle"));
       btn.dataset.fileHash = meta.fileHash;
       buildSaveIconMaskStyle(btn);
 
@@ -516,6 +533,7 @@
     }
 
     launch() {
+      initClient(() => applyDom(document));
       const start = () => {
         this.#scan();
         new MutationObserver(() => this.#scan()).observe(document.body, {

@@ -18,7 +18,7 @@ body {
   justify-content: center;
   align-items: flex-start;
   box-sizing: border-box;
-  width: 490px;
+  width: 500px;
   min-height: 0;
   height: auto;
   overflow-x: hidden;
@@ -30,12 +30,92 @@ body {
   flex-direction: column;
 }
 
-h1 {
-  font-size: 17px;
-  font-weight: 600;
+.popup-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 2px 0 12px;
   margin: 0 0 12px;
+}
+
+h1 {
+  font-size: 16.5px;
+  font-weight: 600;
+  margin: 0;
   color: var(--text-main);
-  text-align: center;
+  white-space: nowrap;
+}
+
+.header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.header-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--card-bg);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  box-sizing: border-box;
+  white-space: nowrap;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.header-pill:hover {
+  background: #ececef;
+  border-color: #d2d2d7;
+}
+
+.header-copy-btn {
+  min-width: 122px;
+}
+
+.header-copy-btn.is-copied {
+  background: #e8f8ed;
+  border-color: #34c759;
+  color: #1f7a38;
+}
+
+.header-lang {
+  position: relative;
+  width: 26px;
+  padding: 0;
+}
+
+.header-lang select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  padding: 0;
+  border: none;
+  background-color: #ffffff;
+  color: #1d1d1f;
+  cursor: pointer;
+}
+
+.header-lang select option {
+  background-color: #ffffff;
+  color: #1d1d1f;
+}
+
+.header-lang:focus-within {
+  border-color: var(--accent);
 }
 
 .settings-group {
