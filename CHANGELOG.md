@@ -1,5 +1,17 @@
 # История изменений / Changelog
 
+## [1.1.2] - 2026-12-18
+
+### Русский
+- **Защита от инвалидации контекста расширения (`chrome.runtime === undefined`):** после обновления или перезагрузки расширения на уже открытой вкладке (а также при выгрузке встроенного `iframe`) контент-скрипты больше не падают с `Uncaught TypeError: Cannot read properties of undefined (reading 'id')`. Добавлен единый резолвер `getAssetUrl` в `shared/i18n.js`, автоотключение `MutationObserver` в `shared/download-queue.js` и защитные проверки в `content/content.js` и `content/mailru.js`.
+- **Оптимизация сканера заголовков:** в `TrackScanner` добавлено кэширование элемента шапки (`#headerControlsEl.isConnected`), чтобы не выполнять лишний `document.querySelector` при каждой DOM-мутации.
+- **Документация:** в `README.md` добавлена памятка по работе с IDM и сторонними менеджерами загрузок.
+
+### English
+- **Extension Context Invalidation Guard (`chrome.runtime === undefined`):** reloading or updating the extension with an open tab (or detaching an embedded `iframe`) no longer throws `Uncaught TypeError: Cannot read properties of undefined (reading 'id')`. Added a shared `getAssetUrl` helper in `shared/i18n.js`, automatic `MutationObserver` disconnect in `shared/download-queue.js`, and runtime guards in `content/content.js` and `content/mailru.js`.
+- **Header Scanner Optimization:** cached `#headerControlsEl` with `isConnected` in `TrackScanner` to avoid repeated `document.querySelector` scans on every DOM mutation.
+- **Documentation:** added a note in `README.md` about IDM and third-party download managers.
+
 ## [1.1.1] - 2026-12-17
 
 ### Русский

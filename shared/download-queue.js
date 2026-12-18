@@ -232,10 +232,13 @@
   }
 
   function observeBodyMutations(callback) {
-    if (!root.MutationObserver || !root.document?.body) return null;
+    const isDead = () => Boolean(extApi && !extApi.runtime);
+    if (!root.MutationObserver || !root.document?.body || isDead()) return null;
     let scheduled = false;
     let pendingRoots = new Set();
+    let observer = null;
     const schedule = (mutations) => {
+      if (isDead()) { observer?.disconnect(); return; }
       let hasDomChange = !Array.isArray(mutations);
       if (Array.isArray(mutations)) {
         for (const m of mutations) {
@@ -254,6 +257,7 @@
       if (!hasDomChange || scheduled) return;
       scheduled = true;
       const run = () => {
+        if (isDead()) { observer?.disconnect(); return; }
         const roots = pendingRoots;
         pendingRoots = new Set();
         scheduled = false;
@@ -262,7 +266,7 @@
       if (typeof root.requestAnimationFrame === "function") root.requestAnimationFrame(run);
       else setTimeout(run, 16);
     };
-    const observer = new root.MutationObserver(schedule);
+    observer = new root.MutationObserver(schedule);
     observer.observe(root.document.body, { childList: true, subtree: true });
     return observer;
   }

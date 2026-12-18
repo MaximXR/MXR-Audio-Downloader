@@ -1109,3 +1109,90 @@ test("Performance guards: zero storage reads at SW boot, event-driven download w
   assert.equal(calls[0].has(elA), true);
   assert.equal(calls[0].has(elB), true);
 });
+
+test("Content scripts: gracefully handle invalidated extension context (chrome.runtime === undefined)", () => {
+  let moCallback = null;
+  let disconnected = false;
+  const rafQueue = [];
+
+  class FakeClassList {
+    #set = new Set();
+    add(...cls) { cls.forEach((c) => this.#set.add(c)); }
+    remove(...cls) { cls.forEach((c) => this.#set.delete(c)); }
+    contains(c) { return this.#set.has(c); }
+  }
+
+  const makeRow = () => {
+    const controls = {
+      querySelector: () => null,
+      insertBefore: () => {}
+    };
+    const row = {
+      nodeType: 1,
+      tagName: "DIV",
+      isConnected: true,
+      classList: new FakeClassList(),
+      matches: (sel) => sel.includes("Track_root"),
+      closest: () => null,
+      querySelector: (sel) => (sel.includes("ControlsBar_root") ? controls : null),
+      querySelectorAll: () => []
+    };
+    return row;
+  };
+
+  const fakeDoc = {
+    readyState: "complete",
+    body: {},
+    createElement: () => ({ classList: new FakeClassList(), dataset: {}, style: {} }),
+    querySelectorAll: () => [],
+    querySelector: () => null,
+    addEventListener: () => {}
+  };
+
+  const sandbox = {
+    YaMusicApi: yamusicApi,
+    location: { href: "https://music.yandex.ru/album/10661864", pathname: "/album/10661864" },
+    window: { top: { document: fakeDoc }, addEventListener: () => {} },
+    document: fakeDoc,
+    MutationObserver: class {
+      constructor(cb) { moCallback = cb; }
+      observe() {}
+      disconnect() { disconnected = true; }
+    },
+    requestAnimationFrame: (fn) => rafQueue.push(fn),
+    setTimeout,
+    clearTimeout,
+    chrome: {
+      i18n: { getMessage: (k) => k },
+      runtime: { id: "ext-id", getURL: (p) => `chrome-extension://ext-id/${p}` }
+    }
+  };
+  sandbox.globalThis = sandbox;
+
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, "shared/i18n.js"), "utf8"), sandbox, { filename: "shared/i18n.js" });
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, "shared/download-queue.js"), "utf8"), sandbox, {
+    filename: "shared/download-queue.js"
+  });
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, "content/content.js"), "utf8"), sandbox, {
+    filename: "content/content.js"
+  });
+
+  // Simulate extension reload/update invalidating chrome.runtime before DOM mutation fires.
+  sandbox.chrome.runtime = undefined;
+  assert.doesNotThrow(() => {
+    moCallback([{ addedNodes: [makeRow()] }]);
+    while (rafQueue.length > 0) rafQueue.shift()();
+  });
+  assert.equal(disconnected, true, "Observer must disconnect when runtime context is invalidated");
+
+  // Also ensure initial launch with already-invalidated runtime never throws in content.js or mailru.js.
+  assert.doesNotThrow(() => {
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, "content/content.js"), "utf8"), sandbox, {
+      filename: "content/content.js"
+    });
+    sandbox.YaMusicMailruApi = mailruApi;
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, "content/mailru.js"), "utf8"), sandbox, {
+      filename: "content/mailru.js"
+    });
+  });
+});

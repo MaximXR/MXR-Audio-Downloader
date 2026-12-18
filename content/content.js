@@ -2,7 +2,7 @@
   "use strict";
 
   const extApi = globalThis.browser || globalThis.chrome;
-  const { t, applyDom, initClient } = globalThis.YaMusicI18n;
+  const { t, applyDom, initClient, getAssetUrl } = globalThis.YaMusicI18n;
   const { extractTrackIdFromHref } = globalThis.YaMusicApi;
   const { cleanText, joinTexts, formatTrackLabel, showBatchSummary, observeBodyMutations, scanElements, DownloadQueue } =
     globalThis.YaMusicDownloadQueue;
@@ -128,12 +128,14 @@
   class UiFactory {
     static createTrackButton(controlsEl) {
       if (controlsEl.querySelector("._yamusic_save_next")) return null;
+      const iconUrl = getAssetUrl("images/save_icon.svg", extApi);
+      if (!iconUrl) return null;
       const firstBtn = controlsEl.querySelector("button");
       const btn = document.createElement("div");
       btn.classList.add("_yamusic_save_next");
       btn.dataset.i18nTitle = "btnDownloadTitle";
       btn.title = t("btnDownloadTitle");
-      btn.style.backgroundImage = `url('chrome-extension://${extApi.runtime.id}/images/save_icon.svg')`;
+      btn.style.backgroundImage = `url('${iconUrl}')`;
       controlsEl.insertBefore(btn, firstBtn || null);
       return btn;
     }
@@ -150,6 +152,8 @@
 
     static createAllButton(containerEl) {
       if (containerEl.querySelector("._yamusic_save_all")) return null;
+      const iconUrl = getAssetUrl("images/save_icon.svg", extApi);
+      if (!iconUrl) return null;
 
       const playControl = document.querySelector(
         '[class*="CommonPageHeader_playControl"], [class*="PageHeaderArtist_playControl"]'
@@ -190,7 +194,7 @@
 
       const iconEl = document.createElement("span");
       iconEl.classList.add("_yamusic_save_icon");
-      iconEl.style.backgroundImage = `url('chrome-extension://${extApi.runtime.id}/images/save_icon.svg')`;
+      iconEl.style.backgroundImage = `url('${iconUrl}')`;
 
       const labelEl = document.createElement("span");
       labelEl.dataset.i18n = "btnDownloadLabel";
@@ -395,11 +399,17 @@
   }
 
   class TrackScanner {
+    static #headerControlsEl = null;
+
     static scan(queue, roots = null, includeHeader = true) {
+      if (extApi && !extApi.runtime) return;
       scanElements(TRACK_ROW_SELECTOR, (row) => TrackScanner.#attachToRow(row, queue), roots);
 
       if (!includeHeader) return;
-      const headerControls = document.querySelector(HEADER_CONTROLS_SELECTOR);
+      if (!TrackScanner.#headerControlsEl?.isConnected) {
+        TrackScanner.#headerControlsEl = document.querySelector(HEADER_CONTROLS_SELECTOR);
+      }
+      const headerControls = TrackScanner.#headerControlsEl;
       if (headerControls && !headerControls.classList.contains("_yamusic_all_ready")) {
         headerControls.classList.add("_yamusic_all_ready");
         UiFactory.createAllButton(headerControls);
@@ -443,7 +453,7 @@
     }
 
     #syncPlayerBarButton() {
-      if (isBatchFrame) return;
+      if (isBatchFrame || (extApi && !extApi.runtime)) return;
       if (!this.#playerMetaEl?.isConnected) {
         this.#playerMetaEl = document.querySelector('[class*="PlayerBarDesktopWithBackgroundProgressBar_meta__"]');
       }
@@ -472,18 +482,20 @@
         return;
       }
 
+      const iconUrl = getAssetUrl("images/save_icon.svg", extApi);
+      if (!iconUrl) return;
       const btn = document.createElement("div");
       btn.classList.add("_yamusic_save_next", "_yamusic_save_next_player");
       btn.dataset.i18nTitle = "btnPlayerDownloadTitle";
       btn.title = t("btnPlayerDownloadTitle");
       btn.dataset.trackHref = href;
-      const iconUrl = extApi.runtime.getURL("images/save_icon.svg");
       btn.style.webkitMaskImage = `url('${iconUrl}')`;
       btn.style.maskImage = `url('${iconUrl}')`;
       this.#playerMetaEl.insertBefore(btn, this.#playerMetaEl.firstChild);
     }
 
     #init() {
+      if (extApi && !extApi.runtime) return;
       TrackScanner.scan(this.#queue, null, !isBatchFrame);
       this.#syncPlayerBarButton();
 

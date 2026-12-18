@@ -2,7 +2,7 @@
   "use strict";
 
   const extApi = globalThis.browser || globalThis.chrome;
-  const { t, applyDom, initClient } = globalThis.YaMusicI18n;
+  const { t, applyDom, initClient, getAssetUrl } = globalThis.YaMusicI18n;
   const {
     MAILRU_AJAX_HEADERS,
     extractPlaylistIdFromUrl,
@@ -112,9 +112,11 @@
   }
 
   function buildSaveIconMaskStyle(el) {
-    const iconUrl = extApi.runtime.getURL("images/save_icon.svg");
+    const iconUrl = getAssetUrl("images/save_icon.svg", extApi);
+    if (!iconUrl) return false;
     el.style.webkitMaskImage = `url('${iconUrl}')`;
     el.style.maskImage = `url('${iconUrl}')`;
+    return true;
   }
 
   function readInlineSongData(row) {
@@ -253,6 +255,8 @@
 
   class MailruUi {
     static createPillButton(extraClass, defaultTextKey, titleKey) {
+      const iconUrl = getAssetUrl("images/save_icon.svg", extApi);
+      if (!iconUrl) return null;
       const btn = document.createElement("button");
       btn.type = "button";
       btn.classList.add("_yamusic_save_all", "_yamusic_mailru_pill", extraClass);
@@ -261,7 +265,7 @@
 
       const icon = document.createElement("span");
       icon.classList.add("_yamusic_save_icon");
-      icon.style.backgroundImage = `url('chrome-extension://${extApi.runtime.id}/images/save_icon.svg')`;
+      icon.style.backgroundImage = `url('${iconUrl}')`;
 
       const label = document.createElement("span");
       label.classList.add("_yamusic_mailru_pill_label");
@@ -297,7 +301,7 @@
       btn.dataset.i18nAriaLabel = "btnDownloadMp3";
       btn.title = t("btnDownloadMp3");
       btn.setAttribute("aria-label", t("btnDownloadMp3"));
-      buildSaveIconMaskStyle(btn);
+      if (!buildSaveIconMaskStyle(btn)) return;
 
       const triggerDownload = (event) => {
         event.preventDefault();
@@ -326,7 +330,9 @@
       const controls = headerEl.querySelector(".b-music__song--header__controls");
       if (!controls || controls.querySelector("._yamusic_mailru_song_btn")) return;
 
-      const { btn } = MailruUi.createPillButton("_yamusic_mailru_song_btn", "btnDownloadMp3", "btnDownloadTrackTitle");
+      const pill = MailruUi.createPillButton("_yamusic_mailru_song_btn", "btnDownloadMp3", "btnDownloadTrackTitle");
+      if (!pill) return;
+      const { btn } = pill;
       btn.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -343,11 +349,13 @@
       const playlistId = extractPlaylistIdFromUrl(location.href);
       if (!playlistId) return;
 
-      const { btn, label } = MailruUi.createPillButton(
+      const pill = MailruUi.createPillButton(
         "_yamusic_mailru_all",
         "btnDownloadAllShort",
         "btnDownloadPlaylistTitle"
       );
+      if (!pill) return;
+      const { btn, label } = pill;
 
       let running = false;
       let aborted = false;
@@ -492,7 +500,7 @@
       btn.title = t("btnPlayerDownloadMp3Title");
       btn.setAttribute("aria-label", t("btnPlayerDownloadTitle"));
       btn.dataset.fileHash = meta.fileHash;
-      buildSaveIconMaskStyle(btn);
+      if (!buildSaveIconMaskStyle(btn)) return;
 
       btn.addEventListener("mousedown", (event) => event.stopPropagation());
       btn.addEventListener("click", (event) => {
@@ -514,7 +522,7 @@
     #songHeaderEl = null;
 
     #scan(roots = null) {
-      if (!isMusicContext()) return;
+      if ((extApi && !extApi.runtime) || !isMusicContext()) return;
       if (!this.#i18nInitialized) {
         this.#i18nInitialized = true;
         initClient(() => applyDom(document));
@@ -542,6 +550,7 @@
 
     launch() {
       const start = () => {
+        if (extApi && !extApi.runtime) return;
         this.#scan();
         observeBodyMutations((roots) => this.#scan(roots));
         window.addEventListener("popstate", () => this.#scan());

@@ -7,6 +7,15 @@
   let overrideDict = null;
   let activeLang = "auto";
 
+  function getAssetUrl(relPath, api = getExtApi()) {
+    try {
+      const url = api?.runtime?.getURL?.(relPath);
+      if (url && !url.includes("invalid/")) return url;
+      if (api?.runtime?.id) return `chrome-extension://${api.runtime.id}/${relPath}`;
+    } catch {}
+    return "";
+  }
+
   function formatTemplate(raw, args) {
     let text = String(raw || "");
     for (let i = 0; i < args.length; i++) {
@@ -20,14 +29,9 @@
     const extApi = getExtApi();
     let template = overrideDict?.[key]?.message;
     if (!template && extApi?.i18n?.getMessage) {
-      try {
-        template = extApi.i18n.getMessage(key);
-      } catch {
-        template = "";
-      }
+      try { template = extApi.i18n.getMessage(key); } catch { template = ""; }
     }
-    if (!template) return formatTemplate(key, args);
-    return formatTemplate(template, args);
+    return formatTemplate(template || key, args);
   }
 
   function applyDom(doc = root.document) {
@@ -82,19 +86,22 @@
 
     if (extApi?.storage?.local?.get) {
       await new Promise((resolve) => {
-        extApi.storage.local.get("lang", async (res) => {
-          await sync(res?.lang || "auto");
-          resolve();
-        });
+        try {
+          extApi.storage.local.get("lang", async (res) => {
+            await sync(res?.lang || "auto");
+            resolve();
+          });
+        } catch { resolve(); }
       });
     } else {
       applyDom();
     }
 
-    extApi?.storage?.onChanged?.addListener((changes, areaName) => {
-      if (areaName !== "local" || !changes?.lang) return;
-      sync(changes.lang.newValue || "auto");
-    });
+    try {
+      extApi?.storage?.onChanged?.addListener((changes, areaName) => {
+        if (areaName === "local" && changes?.lang) sync(changes.lang.newValue || "auto");
+      });
+    } catch {}
   }
 
   function setOverrideDict(dict, lang = "custom") {
@@ -102,7 +109,7 @@
     activeLang = lang;
   }
 
-  const api = { SUPPORTED_LANGS, VALID_LOCALES, t, applyDom, initClient, setOverrideDict };
+  const api = { SUPPORTED_LANGS, VALID_LOCALES, t, applyDom, initClient, setOverrideDict, getAssetUrl };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.YaMusicI18n = api;
 })(typeof globalThis !== "undefined" ? globalThis : self);
